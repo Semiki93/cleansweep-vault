@@ -125,5 +125,7 @@ dialog input[type="text"] { display: block; margin-top: 6px; }
 @media (max-width: 600px) {
   main { padding: 20px 16px 0; }
   header { padding: 10px 16px; }
+  nav { order: 1; flex-basis: 100%; }
+  nav button { padding: 6px 8px; }
   .files label { flex-wrap: wrap; }
 }

@@ -352,14 +352,14 @@ function summary(action, body, results) {
   const table = (title, rows) => rows.length > 0 && h("section", {}, h("h2", {}, title),
     h("ul", { className: "rows" }, rows.slice(0, 200).map((r) => h("li", {}, h("span", {}, h("b", {}, r.path), h("small", {}, r.result))))),
     rows.length > 200 && h("p", { className: "note" }, "The full list is in History."));
-  main.replaceChildren(h("h1", {}, `${count(done.length, "item")} removed`),
+  main.replaceChildren(h("div", {}, h("h1", {}, `${count(done.length, "item")} removed`),
     trashed.length > 0 && h("p", {}, `${bytes(sum(trashed.map((r) => r.size)))} moved to the ${state.trash}. Empty it to get this space back.`),
     gone.length > 0 && h("p", {}, `${bytes(sum(gone.map((r) => r.size)))} deleted permanently and recovered.`),
     table("Skipped, still in place", skipped),
     table(`Cannot go to the ${state.trash}`, stuck),
     h("div", { className: "actions start" },
       h("button", { className: "primary", onclick: () => show("dashboard") }, "Back to dashboard"),
-      stuck.length > 0 && h("button", { className: "danger", onclick: () => removeForGood(action, body, stuck) }, "Delete these permanently")));
+      stuck.length > 0 && h("button", { className: "danger", onclick: () => removeForGood(action, body, stuck) }, "Delete these permanently"))));
   main.focus();
 }
 

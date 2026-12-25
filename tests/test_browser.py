@@ -34,6 +34,7 @@ def test_full_flow(server, demo, fake_trash, monkeypatch):
         page.locator("dialog").get_by_role("button", name="Remove", exact=True).click()
         page.get_by_role("heading", name="removed").wait_for()
         page.screenshot(path=SHOTS / "4-summary.png")
+        assert "false" not in page.locator("main").inner_text()
         assert not (demo / "Downloads" / "setup.exe").exists()
 
         page.get_by_role("button", name="Duplicates").click()
@@ -49,6 +50,7 @@ def test_full_flow(server, demo, fake_trash, monkeypatch):
 
         page.set_viewport_size({"width": 390, "height": 800})
         page.get_by_role("button", name="Dashboard", exact=True).click()
+        page.get_by_role("button", name="Review safe items").wait_for()
         page.screenshot(path=SHOTS / "6-narrow.png")
 
         page.evaluate("navigator.serviceWorker.ready.then(() => true)")
