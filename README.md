@@ -2,7 +2,13 @@
 
 Finds clutter and duplicate files on Windows and Linux, and helps you remove them safely. Everything stays on your computer.
 
-## Start
+## Install
+
+Download the Windows setup or Linux `.deb` from the repository's Releases page, then open **CleanSweep Vault** from the Start menu or app menu. Use **Quit** in the app to stop it. Uninstalling keeps your cleanup history.
+
+To publish a new version, update `cleansweep/__init__.py` and `packaging/RELEASE_NOTES.md`, then push a matching tag such as `v0.1.1`.
+
+## Run from source
 
 Needs Python 3.11 or later. The first start needs internet for a one-time setup.
 

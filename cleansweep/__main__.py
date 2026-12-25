@@ -1,10 +1,42 @@
 import argparse
 import json
+import os
+import shutil
+import subprocess
+import sys
 import urllib.request
 import webbrowser
 
 from . import store
 from .server import Server
+
+
+def prepare_installed_app():
+    """Set up what only the packaged Windows and Linux builds need."""
+    if os.name == "nt":
+        import ctypes
+
+        # The installer looks for this name to know the app is still open.
+        ctypes.windll.kernel32.CreateMutexW(None, False, "CleanSweepVault")
+    else:
+        # The browser must use the system's libraries, not the ones packed with the app.
+        original = os.environ.pop("LD_LIBRARY_PATH_ORIG", None)
+        if original:
+            os.environ["LD_LIBRARY_PATH"] = original
+        else:
+            os.environ.pop("LD_LIBRARY_PATH", None)
+
+
+def stop_with(message):
+    """Show a startup problem even when there is no console window."""
+    if getattr(sys, "frozen", False):
+        if os.name == "nt":
+            import ctypes
+
+            ctypes.windll.user32.MessageBoxW(None, message, "CleanSweep Vault", 0x10)
+        elif shutil.which("notify-send"):
+            subprocess.run(["notify-send", "CleanSweep Vault", message], check=False)
+    raise SystemExit(message)
 
 
 def running_code(port):
@@ -24,6 +56,8 @@ def main():
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true", help="print the link instead of opening it")
     options = parser.parse_args()
+    if getattr(sys, "frozen", False):
+        prepare_installed_app()
 
     server = None
     try:
@@ -32,7 +66,7 @@ def main():
     except OSError:
         code = running_code(options.port)
         if not code:
-            raise SystemExit(f"Port {options.port} is used by another program. Try --port 8766.") from None
+            stop_with(f"Port {options.port} is used by another program. Close it, or start with --port 8766.")
 
     link = f"http://127.0.0.1:{options.port}/launch?code={code}"
     if options.no_browser:
@@ -40,7 +74,7 @@ def main():
     else:
         webbrowser.open(link)
     if server:
-        print("CleanSweep Vault is running. Keep this window open; press Ctrl+C to stop.", flush=True)
+        print("CleanSweep Vault is running. Use Quit in the app, or press Ctrl+C here, to stop it.", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

@@ -1,6 +1,7 @@
 const main = document.querySelector("#main");
 const nav = document.querySelector("#nav");
 const dialog = document.querySelector("#dialog");
+const quit = document.querySelector("#quit");
 
 const LEVELS = { safe: "Safe to Remove", review: "Review", protected: "Protected" };
 const FORMATS = {
@@ -51,12 +52,13 @@ async function api(path, body) {
   return data;
 }
 
-function showOffline() {
+function showOffline(title = "Start CleanSweep first") {
   nav.replaceChildren();
+  quit.hidden = true;
   main.replaceChildren(h("section", { className: "narrow" },
-    h("h1", {}, "Start CleanSweep first"),
+    h("h1", {}, title),
     h("p", {}, "This window needs the CleanSweep helper running on this computer to read your files."),
-    h("p", {}, "Open the CleanSweep launcher (start-windows.bat or start-linux.sh), then try again."),
+    h("p", {}, "Open CleanSweep Vault from your Start menu or app menu, then try again."),
     h("button", { className: "primary", onclick: () => location.reload() }, "Try again")));
 }
 
@@ -81,6 +83,7 @@ function confirmDialog(title, body, label, danger = false) {
 async function show(view) {
   try {
     state = await api("state");
+    quit.hidden = false;
     if (["scanning", "comparing"].includes(state.status)) view = "scan";
     else if (view !== "history" && state.status !== "ready") view = "select";
     nav.replaceChildren(...(view === "scan" ? [] : Object.entries(VIEWS)
@@ -386,6 +389,10 @@ async function historyView() {
       h("b", {}, e.path), h("small", {}, `${new Date(e.time).toLocaleString()}: ${e.result}`),
       e.kept && h("small", {}, `Kept: ${e.kept}`))))) : h("p", {}, "Nothing has been removed yet."));
 }
+
+quit.addEventListener("click", async () => {
+  try { await api("quit", {}); showOffline("CleanSweep is closed"); } catch (problem) { fail(problem); }
+});
 
 const install = document.querySelector("#install");
 window.addEventListener("beforeinstallprompt", (event) => {

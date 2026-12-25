@@ -290,6 +290,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/cancel":
             app.stop.set()
             return {"ok": True}
+        if path == "/api/quit":
+            app.stop.set()
+            # Keep the lock, so no removal can start while the app closes.
+            if not app.lock.acquire(timeout=10):
+                raise ValueError("Files are still being removed. Try again when it finishes.")
+            threading.Timer(0.3, self.server.shutdown).start()
+            return {"ok": True}
         if path == "/api/delete":
             return app.delete(body)
         if path == "/api/merge":

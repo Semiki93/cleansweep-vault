@@ -57,5 +57,10 @@ def test_full_flow(server, demo, fake_trash, monkeypatch):
         context.set_offline(True)
         page.reload()
         page.get_by_role("heading", name="Start CleanSweep first").wait_for()
+
+        context.set_offline(False)
+        page.reload()
+        page.get_by_role("button", name="Quit").click()
+        page.get_by_role("heading", name="CleanSweep is closed").wait_for()
         assert not errors
         browser.close()

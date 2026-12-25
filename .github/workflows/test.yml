@@ -2,6 +2,7 @@ name: Demo data tests
 
 on:
   push:
+    branches: ["**"]
   workflow_dispatch:
 
 permissions:
