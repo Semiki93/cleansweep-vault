@@ -21,7 +21,7 @@ def by_name(items):
 
 def test_windows_blocklist():
     for path in (r"C:\Windows\Temp", r"D:\Program Files\App", r"c:\users\me\APPDATA\Local", r"C:\ProgramData",
-                 r"D:\Games\steamapps\common", r"E:\$RECYCLE.BIN\x", r"C:\Users\me\.ssh"):
+                 r"D:\Games\steamapps\common", r"E:\$RECYCLE.BIN\x", r"C:\AMD\Chipset", r"C:\Users\Default\Links", r"C:\Users\me\.ssh"):
         assert windows.is_blocked(path), path
     for path in ("D:\\", r"C:\Users\me\Downloads", r"D:\Data\Windows notes"):
         assert not windows.is_blocked(path), path
@@ -48,7 +48,7 @@ def test_levels(demo):
 
 def test_apps_and_settings_are_never_listed(demo):
     names = by_name(run(demo)[0])
-    assert not {"foo.exe", "save.zip", "settings.tmp"} & set(names)
+    assert not {"foo.exe", "save.zip", "settings.tmp", "driver.inf", "license.txt"} & set(names)
     if sys.platform == "win32":
         assert "secret.tmp" not in names
 
@@ -76,6 +76,42 @@ def test_duplicates_suggest_the_organised_copy(demo):
     group = next(g for g in groups.values() if len(g["items"]) == 3)
     assert items[group["items"][0]].name == "sunset.jpg"
     assert items[group["items"][-1]].name == "sunset (1).jpg"
+
+
+def test_needed_copies_are_kept_apart(demo):
+    items, groups = run(demo)
+    kinds = {items[g["items"][0]].name: g["kind"] for g in groups.values()}
+    assert kinds == {"sunset.jpg": "personal", "helper.js": "software"}
+
+
+def test_same_name_with_different_contents(demo):
+    progress = dict.fromkeys(("files", "bytes", "skipped", "unreadable", "checked", "to_check"), 0)
+    items = scanner.scan(scanner.resolve_roots([str(demo)]), progress, lambda: False)
+    prints = {}
+    groups = duplicates.find(items, HashCache(), progress, lambda: False, prints)
+    found = duplicates.lookalikes(items, prints)
+    assert [{items[i].name for i in g["items"]} for g in found] == [{"report.pdf", "report (1).pdf"}]
+    assert "checksums" in found[0]["reason"]
+    assert not {i for g in groups.values() for i in g["items"]} & set(found[0]["items"])
+
+
+def test_identical_and_linked_files_are_never_called_different(tmp_path):
+    root = tmp_path / "Downloads"
+    (root / "more").mkdir(parents=True)
+    (root / "a.pdf").write_bytes(b"same")
+    (root / "a (1).pdf").write_bytes(b"same")
+    os.link(root / "a.pdf", root / "more" / "a.pdf")
+    progress = dict.fromkeys(("files", "bytes", "skipped", "unreadable", "checked", "to_check"), 0)
+    items = scanner.scan(scanner.resolve_roots([str(root)]), progress, lambda: False)
+    prints = {}
+    assert len(duplicates.find(items, HashCache(), progress, lambda: False, prints)) == 1
+    assert not duplicates.lookalikes(items, prints)
+
+
+def test_skipped_folders_are_not_scanned(demo):
+    progress = dict.fromkeys(("files", "bytes", "skipped", "unreadable", "checked", "to_check"), 0)
+    items = scanner.scan([str(demo)], progress, lambda: False, [str(demo / "Downloads")])
+    assert items and not any("Downloads" in i.path for i in items.values())
 
 
 def test_hard_links_are_not_duplicates(tmp_path):

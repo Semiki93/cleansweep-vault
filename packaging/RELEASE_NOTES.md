@@ -1,12 +1,16 @@
-First release, for Windows 10/11 and Linux Mint 21+ / Ubuntu 22.04+ (64-bit Intel or AMD). Python is not needed.
+Fixes the duplicate list filling up with files that projects and programs need.
+
+- **Duplicates** now lists personal files only, and shows the size and SHA-256 checksum that match.
+- **Project & program files** holds identical files that projects or programs may rely on. Nothing there is selected for you.
+- **Not duplicates** lists files that share a name but differ in size or checksum.
+- **Folders to always skip:** choose folders that are never scanned.
+- **Show in folder** opens a file's location so you can check it.
+- Driver folders, Windows system profiles, system files and `node_modules` are no longer listed.
+- Audio files have their own format group.
 
 ## Install
 
-- **Windows:** run `CleanSweepVault-0.1.0-windows-setup.exe`. The installer is not code signed, so Windows may show a SmartScreen warning.
-- **Linux:** open `cleansweep-vault_0.1.0_amd64.deb`, or run `sudo apt install ./cleansweep-vault_0.1.0_amd64.deb` in the download folder.
+- **Windows 10/11:** run `CleanSweepVault-0.2.0-windows-setup.exe`. Quit CleanSweep first if it is open. The installer is not code signed, so Windows may show a SmartScreen warning.
+- **Linux Mint 21+ / Ubuntu 22.04+:** open `cleansweep-vault_0.2.0_amd64.deb`, or run `sudo apt install ./cleansweep-vault_0.2.0_amd64.deb` in the download folder.
 
-Open **CleanSweep Vault** from the Start menu or app menu. It opens in your browser, where Chrome and Edge also offer **Install app** for a separate window. Use **Quit** in the app to stop it.
-
-## Before you start
-
-This is an early version, tested with demo files only. Begin with a small folder, and check the Recycle Bin or Trash before emptying it. OneDrive folders and USB or network drives have not been tested.
+This is still an early version. Check the Recycle Bin or Trash before emptying it.

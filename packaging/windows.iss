@@ -26,6 +26,7 @@ Type: filesandordirs; Name: "{app}\_internal"
 
 [Files]
 Source: "..\dist\CleanSweepVault\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"
 
 [Icons]
 Name: "{autoprograms}\CleanSweep Vault"; Filename: "{app}\CleanSweepVault.exe"

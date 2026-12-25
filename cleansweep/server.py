@@ -2,6 +2,7 @@ import hmac
 import json
 import os
 import secrets
+import subprocess
 import threading
 import time
 from http.cookies import CookieError, SimpleCookie
@@ -28,6 +29,7 @@ class App:
         self.lock = threading.Lock()
         self.cache = store.HashCache()
         self.items, self.groups, self.roots = {}, {}, []
+        self.fingerprints, self.lookalikes = {}, []
         self.status, self.error = "idle", None
         self.progress = {}
         self.stop = threading.Event()
@@ -36,21 +38,28 @@ class App:
         if not isinstance(paths, list) or not paths:
             raise ValueError("Choose at least one folder.")
         roots = scanner.resolve_roots(paths)
+        skip = store.skipped_folders()
+        for root in roots:
+            if scanner.inside(root, skip):
+                raise ValueError(f"{root} is in your list of skipped folders.")
         if not self.lock.acquire(blocking=False):
             raise ValueError("Another task is still running.")
         self.stop.clear()
         self.items, self.groups, self.roots, self.error = {}, {}, roots, None
+        self.fingerprints, self.lookalikes = {}, []
         self.progress = {"files": 0, "bytes": 0, "skipped": 0, "unreadable": 0, "checked": 0, "to_check": 0}
         self.status = "scanning"
-        threading.Thread(target=self._scan, args=(roots,), daemon=True).start()
+        threading.Thread(target=self._scan, args=(roots, skip), daemon=True).start()
 
-    def _scan(self, roots):
+    def _scan(self, roots, skip):
         started = time.monotonic()
         try:
-            items = scanner.scan(roots, self.progress, self.stop.is_set)
+            items = scanner.scan(roots, self.progress, self.stop.is_set, skip)
             self.status = "comparing"
-            groups = duplicates.find(items, self.cache, self.progress, self.stop.is_set)
+            prints = {}
+            groups = duplicates.find(items, self.cache, self.progress, self.stop.is_set, prints)
             self.progress["seconds"] = round(time.monotonic() - started, 1)
+            self.fingerprints, self.lookalikes = prints, duplicates.lookalikes(items, prints)
             self.items, self.groups, self.status = items, groups, "ready"
         except scanner.Cancelled:
             self.status = "idle"
@@ -70,7 +79,8 @@ class App:
         return {
             "status": self.status, "error": self.error, "progress": self.progress, "roots": self.roots,
             "levels": levels, "formats": formats, "trash": "Recycle Bin" if os.name == "nt" else "Trash",
-            "duplicates": {"groups": len(groups), "size": sum(g["size"] * (len(g["items"]) - 1) for g in groups)},
+            "duplicates": total(groups, "personal"), "software": total(groups, "software"),
+            "lookalikes": len(self.lookalikes),
         }
 
     def filtered(self, query):
@@ -111,6 +121,40 @@ class App:
             if len(left := [i for i in group["items"] if i not in gone]) > 1
         }
         self.items = {key: item for key, item in self.items.items() if key not in gone}
+        self.lookalikes = duplicates.lookalikes(self.items, self.fingerprints)
+
+    def skip_folder(self, body):
+        """Add a folder to the skipped list, or take it off, and drop its files from the results."""
+        path = body.get("path")
+        if not isinstance(path, str) or not os.path.isabs(path):
+            raise ValueError("Choose a full folder path.")
+        if not self.lock.acquire(blocking=False):
+            raise ValueError("Another task is still running.")
+        try:
+            folders = store.skipped_folders()
+            if body.get("skip") is True:
+                path = os.path.realpath(path)
+                if not os.path.isdir(path):
+                    raise ValueError(f"Folder not found: {path}")
+                if not scanner.inside(path, folders):
+                    folders = [f for f in folders if not scanner.inside(f, [path])] + [path]
+            else:
+                folders = [f for f in folders if f != path]
+            store.save_skipped_folders(folders)
+            self._forget({i.id for i in self.items.values() if scanner.inside(i.path, folders)})
+            return {"skipped": folders}
+        finally:
+            self.lock.release()
+
+    def reveal(self, body):
+        item = self.pick([body.get("id")])[0]
+        if not os.path.lexists(item.path):
+            raise ValueError("That file is no longer there.")
+        if os.name == "nt":
+            subprocess.Popen(f'explorer /select,"{item.path}"')
+        else:
+            subprocess.Popen(["xdg-open", os.path.dirname(item.path)], start_new_session=True)
+        return {"ok": True}
 
     def delete(self, body):
         permanent = is_permanent(body)
@@ -141,6 +185,11 @@ class App:
         return self.act(work)
 
 
+def total(groups, kind):
+    chosen = [g for g in groups if g["kind"] == kind]
+    return {"groups": len(chosen), "size": sum(g["size"] * (len(g["items"]) - 1) for g in chosen)}
+
+
 def is_permanent(body):
     if body.get("mode", "trash") == "trash":
         return False
@@ -151,7 +200,8 @@ def is_permanent(body):
 
 def describe(item):
     return {"id": item.id, "path": item.path, "name": item.name, "size": item.size, "level": item.level,
-            "format": item.format, "reason": item.reason, "modified": item.mtime_ns // 1_000_000}
+            "format": item.format, "reason": item.reason, "modified": item.mtime_ns // 1_000_000,
+            "folder": os.path.dirname(item.path), "needed": item.needed}
 
 
 def locations():
@@ -272,8 +322,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/ids":
             return {"files": [[i.id, i.size] for i in app.filtered(query) if i.level != classifier.PROTECTED]}
         if path == "/api/duplicates":
-            groups = list(app.groups.values())
+            groups = [g for g in app.groups.values() if g["kind"] == query.get("kind", "personal")]
             return {"total": len(groups), "groups": [app.group_view(g) for g in groups[offset:offset + 50]]}
+        if path == "/api/lookalikes":
+            groups = app.lookalikes
+            return {"total": len(groups), "groups": [app.group_view(g) for g in groups[offset:offset + 50]]}
+        if path == "/api/skipped":
+            return {"skipped": store.skipped_folders()}
         return None
 
     def post_api(self, path):
@@ -297,6 +352,10 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Files are still being removed. Try again when it finishes.")
             threading.Timer(0.3, self.server.shutdown).start()
             return {"ok": True}
+        if path == "/api/skip":
+            return app.skip_folder(body)
+        if path == "/api/reveal":
+            return app.reveal(body)
         if path == "/api/delete":
             return app.delete(body)
         if path == "/api/merge":

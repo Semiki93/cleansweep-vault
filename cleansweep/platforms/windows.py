@@ -4,10 +4,12 @@ import shutil
 
 ROOT_BLOCKED = {
     "windows", "windows.old", "program files", "program files (x86)", "programdata",
-    "recovery", "boot", "perflogs", "msocache", "$windows.~bt", "$windows.~ws",
+    "recovery", "boot", "perflogs", "msocache", "$windows.~bt", "$windows.~ws", "$winreagent", "esd",
+    "documents and settings", "amd", "nvidia", "intel", "drivers", "swsetup",
 }
+SYSTEM_PROFILES = {"default", "default user", "all users", "defaultuser0", "wdagutilityaccount"}
 ANY_BLOCKED = {
-    "appdata", "windowsapps", "steamapps", "steamlibrary", "xboxgames", "epic games",
+    "appdata", "windowsapps", "steamapps", "steamlibrary", "xboxgames", "epic games", "riot games",
     "$recycle.bin", "system volume information",
 }
 ENV_BLOCKED = ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "APPDATA", "LOCALAPPDATA")
@@ -21,6 +23,8 @@ def is_blocked(path):
     parts = [p.rstrip(". ").lower() or p for p in tail.split("\\") if p]
     if parts and parts[0] in ROOT_BLOCKED:
         return "System or application folder"
+    if len(parts) > 1 and parts[0] == "users" and parts[1] in SYSTEM_PROFILES:
+        return "Windows system profile"
     for part in parts:
         if part in ANY_BLOCKED:
             return "System or application folder"

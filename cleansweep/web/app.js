@@ -5,12 +5,13 @@ const quit = document.querySelector("#quit");
 
 const LEVELS = { safe: "Safe to Remove", review: "Review", protected: "Protected" };
 const FORMATS = {
-  images: "Images", videos: "Videos", documents: "Documents",
+  images: "Images", videos: "Videos", audio: "Audio", documents: "Documents",
   archives: "Archives & installers", other: "Other",
 };
 const VIEWS = { select: "Folders", dashboard: "Dashboard", files: "Files", duplicates: "Duplicates", history: "History" };
 
 let state = {};
+let kind = "personal";
 let filter = { level: "safe", format: "", q: "", sort: "size" };
 const selected = new Map();
 
@@ -33,6 +34,9 @@ function bytes(value) {
 }
 
 const count = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
+const fileButtons = (file, view) => h("span", { className: "links" },
+  h("button", { className: "link", onclick: () => api("reveal", { id: file.id }).catch(fail) }, "Show in folder"),
+  h("button", { className: "link", onclick: () => skipFolder(file.folder, view) }, "Always skip this folder"));
 const badge = (level) => h("span", { className: `badge ${level}` }, LEVELS[level]);
 const sum = (list) => list.reduce((total, size) => total + size, 0);
 
@@ -100,8 +104,18 @@ async function show(view) {
 const views = { select: selectView, scan: scanView, dashboard: dashboardView,
   files: filesView, duplicates: duplicatesView, history: historyView };
 
+async function skipFolder(path, view) {
+  const yes = await confirmDialog("Always skip this folder?", () => [
+    h("p", { className: "path" }, path),
+    h("p", {}, "CleanSweep will ignore everything inside it, now and in later scans. You can undo this on the Folders page."),
+  ], "Skip folder");
+  if (!yes) return;
+  try { await api("skip", { path, skip: true }); selected.clear(); show(view); } catch (problem) { fail(problem); }
+}
+
 async function selectView() {
   const { locations } = await api("locations");
+  const { skipped } = await api("skipped");
   const chosen = new Set(locations.filter((l) => l.default).map((l) => l.path));
   const extra = [];
   const list = h("ul", { className: "rows" });
@@ -127,7 +141,15 @@ async function selectView() {
         if (![...locations, ...extra].some((l) => l.path === path)) extra.push({ label: "Added folder", path });
         chosen.add(path);
         draw();
-      }) }, "Add another folder"), start)));
+      }) }, "Add another folder"), start),
+    h("h2", {}, "Folders to always skip"),
+    h("p", {}, "Nothing inside these folders is scanned, listed or removed."),
+    skipped.length > 0 && h("ul", { className: "rows" }, skipped.map((path) => h("li", { className: "skipped" },
+      h("span", { className: "grow path" }, path),
+      h("button", { onclick: () => api("skip", { path, skip: false }).then(() => show("select")).catch(fail) }, "Stop skipping")))),
+    h("button", { onclick: () => browse(locations[0]?.path, (path) => {
+      api("skip", { path, skip: true }).then(() => show("select")).catch(fail);
+    }) }, "Add a folder to skip")));
 }
 
 async function browse(path, pick) {
@@ -219,7 +241,7 @@ function filesView() {
           if (e.target.checked) selected.set(f.id, f.size); else selected.delete(f.id);
           update();
         } }),
-        h("span", { className: "grow" }, h("b", {}, f.name), h("small", {}, f.path), h("small", {}, f.reason)),
+        h("span", { className: "grow" }, h("b", {}, f.name), h("small", {}, f.path), h("small", {}, f.reason), fileButtons(f, "files")),
         badge(f.level), h("span", { className: "size" }, bytes(f.size))))));
       shown += data.files.length;
       more.hidden = shown >= data.total;
@@ -265,7 +287,39 @@ async function removeSelected() {
   if (yes) run("delete", { ids });
 }
 
+const KINDS = {
+  personal: ["Duplicates", "Checked twice: the file sizes match, and so do the SHA-256 checksums of the full contents. Copies in protected folders are never selected for you."],
+  software: ["Project & program files", "These files are identical, but projects and programs often need each copy. Nothing is selected for you. Leave them alone unless you are sure."],
+  different: ["Not duplicates", "These files share a name, but their size or checksum shows the contents differ. Keep them, unless you check them yourself."],
+};
+
+function kindTabs() {
+  const counts = { personal: state.duplicates.groups, software: state.software.groups, different: state.lookalikes };
+  return [h("h1", {}, KINDS[kind][0]), h("div", { className: "tabs" }, Object.entries(KINDS).map(([key, [label]]) => h("button", {
+    "aria-pressed": String(key === kind), onclick: () => { kind = key; show("duplicates"); },
+  }, `${label} (${counts[key].toLocaleString()})`))), h("p", {}, KINDS[kind][1])];
+}
+
+async function differentView() {
+  const list = h("div", {});
+  const more = h("button", { onclick: () => load().catch(fail) }, "Show more");
+  let shown = 0;
+  async function load() {
+    const data = await api(`lookalikes?offset=${shown}`);
+    list.append(...data.groups.map((group) => h("section", {}, h("h2", {}, group.reason),
+      h("ul", { className: "rows copies" }, group.items.map((f) => h("li", {},
+        h("span", { className: "grow" }, h("b", {}, f.name), h("small", {}, f.path), fileButtons(f, "duplicates")),
+        badge(f.level), h("span", { className: "size" }, bytes(f.size), h("small", {}, `${f.size.toLocaleString()} bytes`))))))));
+    shown += data.groups.length;
+    more.hidden = shown >= data.total;
+    if (!data.total) list.append(h("p", {}, "No files with matching names and different contents."));
+  }
+  main.replaceChildren(...kindTabs(), list, more);
+  await load();
+}
+
 async function duplicatesView() {
+  if (kind === "different") return differentView();
   const list = h("div", {});
   const choices = new Map();
   const merge = h("button", { className: "primary", onclick: () => mergeSelected(choices) });
@@ -278,13 +332,13 @@ async function duplicatesView() {
   };
   function card(group) {
     const choice = { keep: group.items[0].id, size: group.size, items: group.items,
-      remove: new Set(group.items.slice(1).filter((f) => f.level !== "protected").map((f) => f.id)) };
+      remove: new Set(group.items.slice(1).filter((f) => f.level !== "protected" && !f.needed).map((f) => f.id)) };
     choices.set(group.id, choice);
     const rows = h("ul", { className: "rows copies" });
     const draw = () => {
       rows.replaceChildren(...group.items.map((f) => h("li", { className: f.id === choice.keep ? "keep" : "" },
         h("span", { className: "grow" }, h("b", {}, f.name), h("small", {}, f.path),
-          h("small", {}, `Modified ${new Date(f.modified).toLocaleDateString()}`)),
+          h("small", {}, `Modified ${new Date(f.modified).toLocaleDateString()}`), fileButtons(f, "duplicates")),
         badge(f.level),
         h("label", {}, h("input", { type: "radio", name: `keep-${group.id}`, checked: f.id === choice.keep, onchange: () => {
           choice.keep = f.id;
@@ -298,18 +352,18 @@ async function duplicatesView() {
         } }), "Remove"))));
     };
     draw();
-    return h("section", {}, h("h2", {}, `${count(group.items.length, "identical file")}, ${bytes(group.size)} each`), rows);
+    return h("section", {}, h("h2", {}, `${count(group.items.length, "identical file")}, ${bytes(group.size)} each`),
+      h("small", { title: group.hash }, `Same size (${group.size.toLocaleString()} bytes) and same SHA-256 (${group.hash.slice(0, 12)}…)`), rows);
   }
   async function load() {
-    const data = await api(`duplicates?offset=${shown}`);
+    const data = await api(`duplicates?kind=${kind}&offset=${shown}`);
     list.append(...data.groups.map(card));
     shown += data.groups.length;
     more.hidden = shown >= data.total;
     if (!data.total) list.append(h("p", {}, "No duplicates found in these folders."));
     update();
   }
-  main.replaceChildren(h("h1", {}, "Duplicates"),
-    h("p", {}, "Contents are identical. Copies in protected folders are never selected for you."),
+  main.replaceChildren(...kindTabs(),
     list, more, h("div", { className: "bar" },
       h("button", { onclick: () => { choices.forEach((c) => c.remove.clear());
         list.querySelectorAll("input[type=checkbox]").forEach((box) => { box.checked = false; }); update(); } }, "Clear"), merge));

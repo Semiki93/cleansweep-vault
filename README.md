@@ -23,6 +23,8 @@ The installed app is only the window. A web app cannot read your disks by itself
 
 - Scanning never changes files. System, application and hidden folders are locked.
 - Protected files cannot be bulk deleted. Extra copies in protected folders can be merged after a separate confirmation.
+- Duplicates must match in size and in the SHA-256 checksum of their full contents. Copies that projects or programs may need are listed separately and never selected for you.
+- Folders on your skip list are never scanned.
 - Every file is checked again just before removal, and skipped if it changed.
 - Files go to the Recycle Bin or Trash. Permanent deletion is offered only when that is unavailable.
 - Removals are logged in `cleanup_history.log`; the History page shows where it is.

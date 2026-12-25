@@ -26,6 +26,7 @@ class Item:
     online_only: bool = False
     target: str = ""
     needs_permanent: bool = False
+    needed: bool = False
 
 
 def resolve_roots(paths):
@@ -44,11 +45,16 @@ def resolve_roots(paths):
     roots.sort(key=len)
     kept = []
     for root in roots:
-        normal = os.path.normcase(root)
-        if not any(normal == os.path.normcase(k)
-                   or normal.startswith(os.path.normcase(k).rstrip(os.sep) + os.sep) for k in kept):
+        if not inside(root, kept):
             kept.append(root)
     return kept
+
+
+def inside(path, folders):
+    """True if path is one of the folders or sits anywhere below one."""
+    normal = os.path.normcase(path)
+    return any(normal == base or normal.startswith(base.rstrip(os.sep) + os.sep)
+               for base in map(os.path.normcase, folders))
 
 
 def app_folder_above(path):
@@ -77,11 +83,13 @@ def _enterable(entry):
 
 def _listable_when_empty(path, roots):
     home = os.path.normcase(os.path.expanduser("~"))
-    return not (path in roots or os.path.normcase(os.path.dirname(path)) == home
+    above = os.path.normcase(os.path.dirname(path))
+    # Standard folders such as Links or Saved Games are often empty, in every user's home folder.
+    return not (path in roots or above == home or os.path.dirname(above) == os.path.dirname(home)
                 or platform.is_mount_parent(path) or os.path.ismount(path))
 
 
-def scan(roots, progress, cancelled):
+def scan(roots, progress, cancelled, excluded=()):
     """Walk the folders without changing anything. Returns the items found, keyed by ID."""
     items = {}
     next_id = 1
@@ -121,7 +129,8 @@ def scan(roots, progress, cancelled):
                     item = Item(next_id, entry.path, entry.name, 0, info.st_mtime_ns, kind="link",
                                 target=os.path.join(path, os.readlink(entry.path)))
                 elif entry.is_dir(follow_symlinks=False):
-                    if platform.is_blocked(entry.path):
+                    if (entry.name.lower() in classifier.DEPENDENCY_FOLDERS or inside(entry.path, excluded)
+                            or platform.is_blocked(entry.path)):
                         progress["skipped"] += 1
                     elif _enterable(entry):
                         stack.append((entry.path, in_project))
@@ -130,10 +139,13 @@ def scan(roots, progress, cancelled):
                     info = entry.stat(follow_symlinks=False)
                     if not stat.S_ISREG(info.st_mode) or entry.name.startswith((".", "~$")):
                         continue
+                    if classifier.is_system_file(entry.name, info):
+                        continue
                     ext = os.path.splitext(entry.name)[1].lower()
                     item = Item(next_id, entry.path, entry.name, info.st_size, info.st_mtime_ns, info.st_mode,
                                 ext=ext, format=classifier.file_format(ext),
                                 online_only=classifier.is_online_only(info))
+                item.needed = folder.needs(item)
                 item.level, item.reason = classifier.classify(item, folder)
             except OSError:
                 progress["unreadable"] += 1

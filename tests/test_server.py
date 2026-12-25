@@ -79,3 +79,19 @@ def test_merge_rules(client, demo, fake_trash):
     assert not fake_trash
     reply, data = client.call("POST", "/api/merge", {**choice, "confirm_protected": True})
     assert reply.status == 200 and all(r["ok"] for r in data["results"]), data
+
+
+def test_skipping_a_folder_lasts(client, demo):
+    client.scan(demo)
+    folder = str(demo / "Downloads")
+    assert client.call("POST", "/api/skip", {"path": folder, "skip": True})[1]["skipped"] == [folder]
+    assert "safe" not in client.call("GET", "/api/state")[1]["levels"]
+    assert client.call("POST", "/api/scan", {"paths": [folder]})[0].status == 400
+    assert "safe" not in client.scan(demo)["levels"]
+    assert client.call("POST", "/api/skip", {"path": folder, "skip": False})[1]["skipped"] == []
+    assert "safe" in client.scan(demo)["levels"]
+
+
+def test_damaged_skip_list_stops_the_scan(client, demo, tmp_path):
+    (tmp_path / "appdata-test" / "settings.json").write_text("{broken")
+    assert client.call("POST", "/api/scan", {"paths": [str(demo)]})[0].status == 400

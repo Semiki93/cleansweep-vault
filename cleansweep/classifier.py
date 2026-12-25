@@ -15,6 +15,7 @@ FORMATS = {
     "images": {".jpg", ".jpeg", ".png", ".heic", ".heif", ".raw", ".cr2", ".cr3", ".nef", ".arw", ".dng",
                ".gif", ".webp", ".tif", ".tiff", ".bmp"},
     "videos": {".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v", ".wmv", ".3gp", ".mts"},
+    "audio": {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wma"},
     "documents": {".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".odt", ".ods", ".odp",
                   ".rtf", ".csv", ".md", ".epub", ".pst", ".kdbx"},
     "archives": {".zip", ".rar", ".7z", ".tar", ".gz", ".tgz", ".xz", ".bz2", ".iso", ".img",
@@ -31,8 +32,14 @@ PERSONAL_WORDS = {
     "receipts", "invoices", "contracts", "legal", "personal", "backup", "backups",
 }
 PROJECT_MARKERS = {".git", ".hg", ".svn", "package.json", "pyproject.toml", "cargo.toml", "go.mod",
-                   "cmakelists.txt", "makefile", "pom.xml", "build.gradle"}
-PROJECT_EXTS = {".sln", ".prproj", ".aep", ".lrcat", ".blend", ".uproject"}
+                   "cmakelists.txt", "makefile", "pom.xml", "build.gradle", "build.gradle.kts",
+                   "settings.gradle", "settings.gradle.kts", "project.godot", "composer.json", "pubspec.yaml"}
+PROJECT_EXTS = {".sln", ".prproj", ".aep", ".lrcat", ".blend", ".uproject", ".csproj", ".vcxproj",
+                ".xcodeproj"}
+SOFTWARE_WORDS = {"project", "projects", "build", "builds", "src", "sdk"}
+# Downloaded parts of programming projects. They are never worth listing.
+DEPENDENCY_FOLDERS = {"node_modules", "bower_components", "site-packages", "__pycache__", "venv"}
+SYSTEM_FILES = {"desktop.ini", "thumbs.db"}
 CAMERA = re.compile(r"^((img|dsc|dscn|dscf|pxl|vid|mvi|gopr|_mg|_dsc|p)[-_]?\d{3,}|\d{8}[-_]\d{6})", re.I)
 DAY = 86400
 
@@ -63,6 +70,10 @@ def is_app_folder(names):
         return True
     if any(name.endswith(".exe") for name in lower) and any(name.endswith(".dll") for name in lower):
         return True
+    if any(name.endswith(".sys") for name in lower):
+        return True
+    if any(name.endswith(".inf") for name in lower) and any(name.endswith(".cat") for name in lower):
+        return True
     return any(re.search(r"\.so(\.\d+)*$", name) for name in lower)
 
 
@@ -79,6 +90,8 @@ class Folder:
         self.has_dll = any(n.lower().endswith(".dll") for n in names)
         parts = folder_names(path)
         self.clutter = downloads or any(p.lower() in CLUTTER_NAMES for p in parts)
+        self.software = in_project or any(
+            SOFTWARE_WORDS.intersection(re.split(r"[\W_]+", p.lower())) for p in parts)
         self.reason = None
         if in_project:
             self.reason = "Part of a project folder"
@@ -90,6 +103,10 @@ class Folder:
                     break
         camera = sum(1 for n in names if CAMERA.match(n) and self._is_media(n))
         self.camera = camera >= 3 and camera * 2 >= len(names)
+
+    def needs(self, item):
+        """True if a project or program probably relies on this exact copy."""
+        return self.software or (item.format == "other" and not self.clutter)
 
     @staticmethod
     def _is_media(name):
@@ -118,8 +135,8 @@ def classify(item, folder, now=None):
         return SAFE, "Shortcut to something that no longer exists"
     age = (now - item.mtime_ns / 1e9) / DAY
     old = f", untouched for {int(age)} days" if age > 180 else ""
-    if item.format in ("images", "videos", "documents"):
-        return REVIEW, f"Personal {item.format[:-1]} outside an organised folder{old}"
+    if item.format in ("images", "videos", "audio", "documents"):
+        return REVIEW, f"Personal {item.format.removesuffix('s')} outside an organised folder{old}"
     if item.ext in TEMP_EXTS:
         if folder.clutter and age > 1:
             return SAFE, "Leftover temporary file"
@@ -175,6 +192,11 @@ def _member_matches(base, member):
         return checksum == member.CRC
     except OSError:
         return False
+
+
+def is_system_file(name, info):
+    return (name.lower() in SYSTEM_FILES or name.lower().startswith("ntuser")
+            or bool(getattr(info, "st_file_attributes", 0) & 0x4))
 
 
 def is_online_only(info):

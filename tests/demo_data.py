@@ -36,6 +36,14 @@ def build(root):
     put(down / "sunset (1).jpg", b"sunset" * 50000)
     put(root / "Family" / "sunset copy.jpg", b"sunset" * 50000)
 
+    put(down / "report.pdf", b"first version ")
+    put(down / "report (1).pdf", b"second version")
+    put(root / "code" / "src" / "one" / "helper.js", b"shared helper")
+    put(root / "code" / "src" / "two" / "helper.js", b"shared helper")
+    put(root / "code" / "node_modules" / "thing" / "license.txt", b"license")
+    put(root / "Chipset" / "driver.inf", b"driver")
+    put(root / "Chipset" / "driver.cat", b"signature")
+
     put(root / "Games" / "Foo" / "foo.exe", b"game")
     put(root / "Games" / "Foo" / "engine.dll", b"library")
     put(root / "Games" / "Foo" / "save.zip", b"save")

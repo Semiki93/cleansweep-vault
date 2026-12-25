@@ -6,9 +6,11 @@ version=$1
 root=build/deb
 rm -rf "$root"
 mkdir -p "$root/DEBIAN" "$root/opt" "$root/usr/bin" "$root/usr/share/applications" \
-  "$root/usr/share/icons/hicolor/scalable/apps" release
+  "$root/usr/share/icons/hicolor/scalable/apps" \
+  "$root/usr/share/doc/cleansweep-vault" release
 cp -r dist/CleanSweepVault "$root/opt/cleansweep-vault"
 ln -s /opt/cleansweep-vault/CleanSweepVault "$root/usr/bin/cleansweep-vault"
+cp LICENSE "$root/usr/share/doc/cleansweep-vault/copyright"
 cp cleansweep/web/icon.svg "$root/usr/share/icons/hicolor/scalable/apps/cleansweep-vault.svg"
 
 cat > "$root/usr/share/applications/cleansweep-vault.desktop" <<EOF

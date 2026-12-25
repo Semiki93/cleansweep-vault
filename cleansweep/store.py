@@ -1,3 +1,4 @@
+import json
 import os
 import secrets
 import sqlite3
@@ -25,6 +26,28 @@ def access_key():
     with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="ascii") as handle:
         handle.write(key)
     return key
+
+
+def skipped_folders():
+    path = os.path.join(data_dir(), "settings.json")
+    try:
+        with open(path, encoding="ascii") as handle:
+            folders = json.load(handle)["skip"]
+        if not isinstance(folders, list) or not all(isinstance(f, str) for f in folders):
+            raise ValueError
+        return folders
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError, KeyError, TypeError):
+        # Never carry on as if nothing was skipped.
+        raise ValueError(f"The list of skipped folders cannot be read: {path}") from None
+
+
+def save_skipped_folders(folders):
+    path = os.path.join(data_dir(), "settings.json")
+    with open(path + ".new", "w", encoding="ascii") as handle:
+        json.dump({"skip": sorted(folders)}, handle, indent=2)
+    os.replace(path + ".new", path)
 
 
 def _key(path):

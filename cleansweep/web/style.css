@@ -83,6 +83,12 @@ input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; flex: n
 .size { min-width: 80px; text-align: right; font-variant-numeric: tabular-nums; }
 .scroll { max-height: 45vh; overflow-y: auto; }
 
+.skipped { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.links { display: flex; flex-wrap: wrap; gap: 0 16px; }
+button.link { min-height: 28px; padding: 0; border: 0; background: none; color: var(--accent); font-size: 0.85rem; text-decoration: underline; text-underline-offset: 3px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 16px; }
+.tabs button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+
 .badge { flex: none; padding: 1px 8px; border: 1px solid currentColor; border-radius: 4px; font-size: 0.8rem; font-weight: 600; }
 .safe { color: var(--green); }
 .review { color: var(--amber); }
