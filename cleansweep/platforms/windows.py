@@ -1,0 +1,121 @@
+import ntpath
+import os
+import shutil
+
+ROOT_BLOCKED = {
+    "windows", "windows.old", "program files", "program files (x86)", "programdata",
+    "recovery", "boot", "perflogs", "msocache", "$windows.~bt", "$windows.~ws",
+}
+ANY_BLOCKED = {
+    "appdata", "windowsapps", "steamapps", "steamlibrary", "xboxgames", "epic games",
+    "$recycle.bin", "system volume information",
+}
+ENV_BLOCKED = ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "APPDATA", "LOCALAPPDATA")
+DRIVE_FIXED = 3
+
+
+def is_blocked(path):
+    drive, tail = ntpath.splitdrive(ntpath.normpath(path))
+    if not drive or drive.startswith(("\\\\?\\", "\\\\.\\")):
+        return "Unsupported location"
+    parts = [p.rstrip(". ").lower() or p for p in tail.split("\\") if p]
+    if parts and parts[0] in ROOT_BLOCKED:
+        return "System or application folder"
+    for part in parts:
+        if part in ANY_BLOCKED:
+            return "System or application folder"
+        if part.startswith("."):
+            return "Hidden settings folder"
+    normal = ntpath.normcase(ntpath.normpath(path))
+    for name in ENV_BLOCKED:
+        value = os.environ.get(name)
+        if value:
+            base = ntpath.normcase(ntpath.normpath(value))
+            if normal == base or normal.startswith(base + "\\"):
+                return "System or application folder"
+    return None
+
+
+def downloads_dir():
+    import winreg
+
+    try:
+        key = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as handle:
+            value, _ = winreg.QueryValueEx(handle, "{374DE290-123F-4565-9164-39C4925E467B}")
+        return os.path.expandvars(value)
+    except OSError:
+        return os.path.join(os.path.expanduser("~"), "Downloads")
+
+
+def data_dir():
+    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    return os.path.join(base, "CleanSweep")
+
+
+def drives():
+    import ctypes
+
+    found = []
+    for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
+        root = f"{letter}:\\"
+        if ctypes.windll.kernel32.GetDriveTypeW(root) in (2, 3, 4) and os.path.isdir(root):
+            found.append(root)
+    return found
+
+
+def is_mount_parent(path):
+    return False
+
+
+def _bin_settings(root):
+    import ctypes
+    import winreg
+
+    guid = ctypes.create_unicode_buffer(64)
+    if not ctypes.windll.kernel32.GetVolumeNameForVolumeMountPointW(root, guid, 64):
+        return None, None
+    volume = guid.value[guid.value.find("{"):guid.value.find("}") + 1]
+    key = rf"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\{volume}"
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as handle:
+            return (winreg.QueryValueEx(handle, "NukeOnDelete")[0],
+                    winreg.QueryValueEx(handle, "MaxCapacity")[0] * 1024 * 1024)
+    except OSError:
+        return None, None
+
+
+def _bin_disabled_by_policy():
+    import winreg
+
+    key = r"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer"
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            with winreg.OpenKey(hive, key) as handle:
+                if winreg.QueryValueEx(handle, "NoRecycleFiles")[0]:
+                    return True
+        except OSError:
+            pass
+    return False
+
+
+def trash_problem(path, size):
+    """Windows silently deletes for good when an item cannot be recycled, so check first."""
+    import ctypes
+
+    buffer = ctypes.create_unicode_buffer(1024)
+    if not ctypes.windll.kernel32.GetVolumePathNameW(path, buffer, 1024):
+        return "The Recycle Bin could not be checked for this drive"
+    root = buffer.value
+    if ctypes.windll.kernel32.GetDriveTypeW(root) != DRIVE_FIXED:
+        return "This drive has no Recycle Bin"
+    if _bin_disabled_by_policy():
+        return "The Recycle Bin is turned off"
+    disabled, capacity = _bin_settings(root)
+    if disabled:
+        return "The Recycle Bin is turned off for this drive"
+    if capacity is None:
+        capacity = shutil.disk_usage(root).total // 20
+    if size >= capacity:
+        return "This file is too large for the Recycle Bin"
+    return None

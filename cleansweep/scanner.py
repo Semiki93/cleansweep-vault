@@ -1,0 +1,159 @@
+import os
+import stat
+from dataclasses import dataclass
+
+from . import classifier
+from .platforms import current as platform
+
+
+class Cancelled(Exception):
+    pass
+
+
+@dataclass(slots=True)
+class Item:
+    id: int
+    path: str
+    name: str
+    size: int
+    mtime_ns: int
+    mode: int = 0
+    kind: str = "file"
+    ext: str = ""
+    format: str = "other"
+    level: str = classifier.REVIEW
+    reason: str = ""
+    online_only: bool = False
+    target: str = ""
+    needs_permanent: bool = False
+
+
+def resolve_roots(paths):
+    """Resolve the chosen folders, reject blocked ones and drop folders nested in another."""
+    roots = []
+    for path in paths:
+        if not isinstance(path, str) or not os.path.isabs(path):
+            raise ValueError("Choose a full folder path.")
+        root = os.path.realpath(path)
+        if not os.path.isdir(root):
+            raise ValueError(f"Folder not found: {path}")
+        reason = platform.is_blocked(root) or app_folder_above(root)
+        if reason:
+            raise ValueError(f"{path} is locked: {reason}")
+        roots.append(root)
+    roots.sort(key=len)
+    kept = []
+    for root in roots:
+        normal = os.path.normcase(root)
+        if not any(normal == os.path.normcase(k)
+                   or normal.startswith(os.path.normcase(k).rstrip(os.sep) + os.sep) for k in kept):
+            kept.append(root)
+    return kept
+
+
+def app_folder_above(path):
+    while True:
+        parent = os.path.dirname(path)
+        if parent == path:
+            return None
+        if not classifier.is_downloads(path):
+            try:
+                if classifier.is_app_folder(os.listdir(path)):
+                    return "Installed application folder"
+            except OSError:
+                pass
+        path = parent
+
+
+def _enterable(entry):
+    """Do not follow links or junctions. OneDrive folders are allowed."""
+    if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+        return False
+    info = entry.stat(follow_symlinks=False)
+    if getattr(info, "st_file_attributes", 0) & 0x400:
+        return (getattr(info, "st_reparse_tag", 0) & 0xFFFF0FFF) == 0x9000001A
+    return True
+
+
+def _listable_when_empty(path, roots):
+    home = os.path.normcase(os.path.expanduser("~"))
+    return not (path in roots or os.path.normcase(os.path.dirname(path)) == home
+                or platform.is_mount_parent(path) or os.path.ismount(path))
+
+
+def scan(roots, progress, cancelled):
+    """Walk the folders without changing anything. Returns the items found, keyed by ID."""
+    items = {}
+    next_id = 1
+    stack = [(root, _project_above(root)) for root in roots]
+    while stack:
+        if cancelled():
+            raise Cancelled
+        path, in_project = stack.pop()
+        try:
+            with os.scandir(path) as listing:
+                entries = list(listing)
+        except OSError:
+            progress["unreadable"] += 1
+            continue
+        names = [entry.name for entry in entries]
+        downloads = classifier.is_downloads(path)
+        if not downloads and classifier.is_app_folder(names):
+            progress["skipped"] += 1
+            continue
+        in_project = in_project or (not downloads and classifier.is_project(names))
+        folder = classifier.Folder(path, names, downloads, in_project)
+
+        if not entries:
+            if _listable_when_empty(path, roots) and not folder.reason:
+                info = os.lstat(path)
+                items[next_id] = Item(next_id, path, os.path.basename(path), 0, info.st_mtime_ns, kind="folder",
+                                      level=classifier.SAFE, reason="Empty folder")
+                next_id += 1
+            continue
+
+        for entry in entries:
+            try:
+                if entry.is_symlink():
+                    if os.path.exists(entry.path):
+                        continue
+                    info = entry.stat(follow_symlinks=False)
+                    item = Item(next_id, entry.path, entry.name, 0, info.st_mtime_ns, kind="link",
+                                target=os.path.join(path, os.readlink(entry.path)))
+                elif entry.is_dir(follow_symlinks=False):
+                    if platform.is_blocked(entry.path):
+                        progress["skipped"] += 1
+                    elif _enterable(entry):
+                        stack.append((entry.path, in_project))
+                    continue
+                else:
+                    info = entry.stat(follow_symlinks=False)
+                    if not stat.S_ISREG(info.st_mode) or entry.name.startswith((".", "~$")):
+                        continue
+                    ext = os.path.splitext(entry.name)[1].lower()
+                    item = Item(next_id, entry.path, entry.name, info.st_size, info.st_mtime_ns, info.st_mode,
+                                ext=ext, format=classifier.file_format(ext),
+                                online_only=classifier.is_online_only(info))
+                item.level, item.reason = classifier.classify(item, folder)
+            except OSError:
+                progress["unreadable"] += 1
+                continue
+            items[next_id] = item
+            next_id += 1
+            progress["files"] += 1
+            progress["bytes"] += item.size
+    return items
+
+
+def _project_above(path):
+    while True:
+        if not classifier.is_downloads(path):
+            try:
+                if classifier.is_project(os.listdir(path)):
+                    return True
+            except OSError:
+                pass
+        parent = os.path.dirname(path)
+        if parent == path:
+            return False
+        path = parent

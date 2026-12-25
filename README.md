@@ -1,0 +1,26 @@
+# CleanSweep Vault
+
+Finds clutter and duplicate files on Windows and Linux, and helps you remove them safely. Everything stays on your computer.
+
+## Start
+
+Needs Python 3.11 or later. The first start needs internet for a one-time setup.
+
+- **Windows:** double-click `start-windows.bat`
+- **Linux:** run `sh start-linux.sh`
+
+Your browser opens CleanSweep. In Chrome or Edge, choose **Install app** to give it its own window and icon.
+
+The installed app is only the window. A web app cannot read your disks by itself, so the launcher must be running too. For the same reason, it cannot clean a phone or another computer.
+
+## Safety
+
+- Scanning never changes files. System, application and hidden folders are locked.
+- Protected files cannot be bulk deleted. Extra copies in protected folders can be merged after a separate confirmation.
+- Every file is checked again just before removal, and skipped if it changed.
+- Files go to the Recycle Bin or Trash. Permanent deletion is offered only when that is unavailable.
+- Removals are logged in `cleanup_history.log`; the History page shows where it is.
+
+## Tests
+
+Tests use generated demo files and run on GitHub's Windows and Linux machines (`.github/workflows/test.yml`).
