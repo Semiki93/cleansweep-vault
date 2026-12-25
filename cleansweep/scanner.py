@@ -28,6 +28,7 @@ class Item:
     needs_permanent: bool = False
     needed: bool = False
     category: str = categories.OTHER
+    in_project: bool = False
 
 
 def resolve_roots(paths):
@@ -147,8 +148,11 @@ def scan(roots, progress, cancelled, excluded=()):
                                 ext=ext, format=classifier.file_format(ext),
                                 online_only=classifier.is_online_only(info))
                 item.needed = folder.needs(item)
+                item.in_project = folder.in_project
                 item.category = categories.category(item.name, item.format, folder.parts)
                 item.level, item.reason = classifier.classify(item, folder)
+                if item.level == classifier.PROTECTED and item.category == categories.ENTERTAINMENT:
+                    item.category = categories.PERSONAL
             except OSError:
                 progress["unreadable"] += 1
                 continue

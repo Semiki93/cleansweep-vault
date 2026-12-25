@@ -300,7 +300,8 @@ function filesView() {
           selected.clear();
           data.files.forEach(([id, size]) => selected.set(id, size));
           update();
-          load(true);
+          await load(true);
+          if (data.project_files) total.textContent += `. ${count(data.project_files, "project file")} left out; tick them yourself if you want them removed.`;
         } catch (problem) { fail(problem); }
       } }, "Select all matching"),
       h("button", { onclick: () => { selected.clear(); update(); load(true); } }, "Clear"), remove));

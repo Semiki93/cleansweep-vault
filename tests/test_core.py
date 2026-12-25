@@ -44,7 +44,9 @@ def test_levels(demo):
     expected = {
         "setup.exe": "safe", "driver.deb": "safe", "movie.part": "safe", "notes.zip": "safe", "empty": "safe",
         "tax-form.pdf": "review", "beach.jpg": "review", "mystery.zip": "review",
-        "IMG_001.JPG": "protected", "sunset.jpg": "protected", "tool.tmp": "protected",
+        "IMG_001.JPG": "protected", "sunset.jpg": "protected", "tool.tmp": "review",
+        "letter.docx": "protected", "loose.jpg": "protected",
+        "old setup.exe": "review", "backup.iso": "review", "song.mp3": "review",
     }
     assert {name: names[name].level for name in expected} == expected
     assert all(names[name].reason for name in expected)
@@ -54,15 +56,23 @@ def test_films_are_for_review_but_own_videos_stay_protected(demo):
     names = by_name(run(demo)[0])
     found = {n: (names[n].category, names[n].level) for n in (
         "Some.Film.2019.1080p.BluRay.x264.mkv", "Birthday 2023 1080p.mp4", "Our.Show.S01E01.mkv",
+        "plain name.mp4",
         "linuxmint.iso", "setup.exe", "tax-form.pdf")}
     assert found == {
         "Some.Film.2019.1080p.BluRay.x264.mkv": ("entertainment", "review"),
-        "Birthday 2023 1080p.mp4": ("entertainment", "protected"),
-        "Our.Show.S01E01.mkv": ("entertainment", "protected"),
+        "Birthday 2023 1080p.mp4": ("personal", "protected"),
+        "Our.Show.S01E01.mkv": ("entertainment", "review"),
+        "plain name.mp4": ("entertainment", "review"),
         "linuxmint.iso": ("disk_images", "review"),
         "setup.exe": ("installers", "safe"),
         "tax-form.pdf": ("personal", "review"),
     }
+
+
+def test_only_pictures_videos_and_documents_are_protected(demo):
+    items = run(demo)[0].values()
+    assert {i.format for i in items if i.level == "protected"} <= {"images", "videos", "documents"}
+    assert not [i.path for i in items if i.level == "safe" and ("Family" in i.path or i.in_project)]
 
 
 def test_apps_and_settings_are_never_listed(demo):

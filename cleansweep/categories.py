@@ -21,10 +21,10 @@ ENTERTAINMENT_FOLDERS = {"movies", "films", "tv shows", "tv series", "series", "
 
 
 def entertainment(name, folders):
-    """Return "strong", "weak" or None for a video or subtitle file.
+    """Return "strong", "folder", "weak" or None for a video or subtitle file.
 
-    Strong means the name itself follows film or episode naming. Weak is only a hint, so a weak match
-    is sorted as entertainment but must never lose its protection.
+    Strong means the name follows film or episode naming, and folder that it is kept in a folder for them.
+    Weak is only a hint, so a weak match must never lose its protection.
     """
     ext = os.path.splitext(name)[1].lower()
     if ext not in VIDEO_EXTS and ext not in SUBTITLE_EXTS:
@@ -33,9 +33,9 @@ def entertainment(name, folders):
     for text in (name, *folders[-1:]):
         if EPISODE.search(text) or RELEASE.search(text):
             return "strong"
-    if YEAR_AND_QUALITY.search(name):
-        return "weak"
     if any(SEASON_FOLDER.match(f) or f.lower() in ENTERTAINMENT_FOLDERS for f in folders):
+        return "folder"
+    if YEAR_AND_QUALITY.search(name):
         return "weak"
     return None
 

@@ -17,11 +17,15 @@ def test_films_and_episodes(name, folders):
 
 @pytest.mark.parametrize("name, folders", [
     ("Birthday 2023 1080p.mp4", ["Videos"]),
-    ("match.mp4", ["Football", "Season 1"]),
-    ("holiday.mp4", ["Movies"]),
+    ("Party 2019 720p.mov", ["Family"]),
 ])
 def test_uncertain_videos_are_only_a_hint(name, folders):
     assert entertainment(name, folders) == "weak"
+
+
+@pytest.mark.parametrize("folders", [["TV Shows", "Some Show"], ["Some Show", "Season 1"], ["Movies"]])
+def test_folders_for_films_and_series(folders):
+    assert entertainment("plain name.mp4", folders) == "folder"
 
 
 @pytest.mark.parametrize("name", [

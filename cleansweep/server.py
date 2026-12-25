@@ -404,7 +404,10 @@ class Handler(BaseHTTPRequestHandler):
             return {"total": len(found), "size": sum(i.size for i in found),
                     "files": [describe(i) for i in found[offset:offset + 200]]}
         if path == "/api/ids":
-            return {"files": [[i.id, i.size] for i in app.filtered(query) if i.level != classifier.PROTECTED]}
+            # Project files can be removed one by one, but never by selecting everything.
+            found = [i for i in app.filtered(query) if i.level != classifier.PROTECTED]
+            return {"files": [[i.id, i.size] for i in found if not i.in_project],
+                    "project_files": sum(i.in_project for i in found)}
         if path == "/api/duplicates":
             groups = [g for g in app.groups.values() if g["kind"] == query.get("kind", "personal")]
             return {"total": len(groups), "groups": [app.group_view(g) for g in groups[offset:offset + 50]]}

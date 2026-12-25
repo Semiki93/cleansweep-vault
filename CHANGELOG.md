@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0 (2026-12-25)
+
+### Changed
+- Only photos, videos and documents are protected. Installers, disk images, archives, music, films, series and other files can be removed from any folder that is not locked or skipped.
+- Those files are for review, never "Safe to Remove", while they sit in personal or project folders.
+- Loose photos and videos outside Downloads and Temp are now protected, like documents already were.
+- Films are also recognised by folders such as Movies, TV Shows or Season 1.
+- "Select all matching" leaves out files in code projects. You can still select them one by one.
+- More photo, video and document formats are recognised, so they stay protected.
+
 ## 0.3.0 (2026-12-25)
 
 ### Added

@@ -116,3 +116,11 @@ def test_previews(client, demo):
     assert client.call("GET", f"/api/preview?id={files['garden.png']['id']}", Cookie="")[0].status == 401
     for name in ("tax-form.pdf", "beach.jpg"):
         assert client.call("GET", f"/api/preview?id={files[name]['id']}")[0].status == 404
+
+
+def test_select_all_leaves_out_project_files(client, demo, fake_trash):
+    client.scan(demo)
+    tool = client.call("GET", "/api/files?q=tool.tmp")[1]["files"][0]
+    found = client.call("GET", "/api/ids?level=review")[1]
+    assert found["project_files"] >= 1 and tool["id"] not in [i for i, _ in found["files"]]
+    assert client.call("POST", "/api/delete", {"ids": [tool["id"]]})[1]["results"][0]["ok"]

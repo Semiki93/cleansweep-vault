@@ -14,16 +14,21 @@ SAFE, REVIEW, PROTECTED = "safe", "review", "protected"
 
 FORMATS = {
     "images": {".jpg", ".jpeg", ".png", ".heic", ".heif", ".raw", ".cr2", ".cr3", ".nef", ".arw", ".dng",
-               ".gif", ".webp", ".tif", ".tiff", ".bmp"},
-    "videos": {".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v", ".wmv", ".3gp", ".mts"},
+               ".gif", ".webp", ".tif", ".tiff", ".bmp", ".avif", ".jfif", ".orf", ".rw2", ".raf", ".sr2", ".pef",
+               ".svg", ".psd", ".xcf", ".ai", ".kra", ".xmp", ".lrcat"},
+    "videos": {".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v", ".wmv", ".3gp", ".mts",
+               ".m2ts", ".mpg", ".mpeg", ".flv", ".vob", ".ogv"},
     "audio": {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wma"},
     "documents": {".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".odt", ".ods", ".odp",
-                  ".rtf", ".csv", ".md", ".epub", ".pst", ".kdbx"},
+                  ".rtf", ".csv", ".md", ".epub", ".pst", ".ost", ".kdbx", ".kdb", ".pages", ".numbers", ".key",
+                  ".docm", ".xlsm", ".pptm", ".tex", ".one", ".accdb", ".mdb", ".vcf", ".ics", ".eml", ".msg", ".mbox"},
     "archives": {".zip", ".rar", ".7z", ".tar", ".gz", ".tgz", ".xz", ".bz2", ".iso", ".img",
                  ".exe", ".msi", ".dmg", ".deb", ".rpm", ".appimage", ".run", ".msix", ".appx", ".pkg"},
 }
 FORMAT_BY_EXT = {ext: name for name, exts in FORMATS.items() for ext in exts}
 INSTALLERS = {".exe", ".msi", ".dmg", ".deb", ".rpm", ".appimage", ".run"}
+# The only formats that are ever protected. Everything else can be removed after review.
+PROTECTED_FORMATS = {"images": "picture", "videos": "video", "documents": "document"}
 TEMP_EXTS = {".tmp", ".temp", ".crdownload", ".part", ".partial"}
 CLUTTER_NAMES = {"downloads", "temp", "tmp"}
 PERSONAL_WORDS = {
@@ -95,6 +100,7 @@ class Folder:
         self.clutter = downloads or any(p.lower() in CLUTTER_NAMES for p in parts)
         self.software = in_project or any(
             SOFTWARE_WORDS.intersection(re.split(r"[\W_]+", p.lower())) for p in parts)
+        self.in_project = in_project
         self.reason = None
         if in_project:
             self.reason = "Part of a project folder"
@@ -131,13 +137,22 @@ class Folder:
 def classify(item, folder, now=None):
     now = now or time.time()
     film = categories.entertainment(item.name, folder.parts)
-    if film == "strong" and not folder.is_own(item.name) and not item.online_only:
-        return REVIEW, "Named like a film or series episode"
+    if not item.online_only and not folder.software and not CAMERA.match(item.name):
+        if film == "strong":
+            return REVIEW, "Named like a film or series episode"
+        if film == "folder" and not folder.is_own(item.name):
+            return REVIEW, "In a folder for films or series"
     reason = folder.protects(item.name)
-    if reason:
-        return PROTECTED, reason
-    if item.format == "documents" and not folder.clutter:
-        return PROTECTED, "Personal document"
+    if item.format in PROTECTED_FORMATS and (reason or not folder.clutter):
+        return PROTECTED, reason or f"Personal {PROTECTED_FORMATS[item.format]}"
+    level, why = _judge(item, folder, film, now)
+    if reason and level == SAFE:
+        # Removable, but never part of the one-click safe list while it sits among personal files.
+        return REVIEW, f"{why}. {reason}"
+    return level, why
+
+
+def _judge(item, folder, film, now):
     if item.online_only:
         return REVIEW, "Stored online only; removing it frees no space here"
     if item.kind == "link":

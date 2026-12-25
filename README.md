@@ -22,6 +22,7 @@ The installed app is only the window. A web app cannot read your disks by itself
 ## Safety
 
 - Scanning never changes files. System, application and hidden folders are locked.
+- Only photos, videos and documents are protected. Other files in personal folders can be removed after review.
 - Protected files cannot be bulk deleted. Extra copies in protected folders can be merged after a separate confirmation.
 - Duplicates must match in size and in the SHA-256 checksum of their full contents. Copies that projects or programs may need are listed separately and never selected for you.
 - Folders on your skip list are never scanned.
