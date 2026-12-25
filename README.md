@@ -27,6 +27,10 @@ The installed app is only the window. A web app cannot read your disks by itself
 - Files go to the Recycle Bin or Trash. Permanent deletion is offered only when that is unavailable.
 - Removals are logged in `cleanup_history.log`; the History page shows where it is.
 
+## License
+
+[MIT](LICENSE)
+
 ## Tests
 
 Tests use generated demo files and run on GitHub's Windows and Linux machines (`.github/workflows/test.yml`).
