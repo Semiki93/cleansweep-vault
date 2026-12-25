@@ -55,7 +55,12 @@ def test_full_flow(server, demo, fake_trash, monkeypatch):
         page.get_by_role("button", name="Similar photos").click()
         page.get_by_role("button", name="Look for similar photos").click()
         page.get_by_role("heading", name="2 similar photos").wait_for()
-        page.wait_for_function("[...document.querySelectorAll('.thumb img')].every((i) => i.complete && i.naturalWidth)")
+        for _ in range(50):
+            loaded = page.evaluate("[...document.querySelectorAll('.thumb img')].filter((i) => i.naturalWidth).length")
+            if loaded == 2:
+                break
+            page.wait_for_timeout(100)
+        assert loaded == 2
         page.screenshot(path=SHOTS / "5d-similar.png")
         page.get_by_role("button", name="Enlarge garden.png").click()
         page.locator("dialog img").wait_for()
