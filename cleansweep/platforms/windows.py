@@ -1,6 +1,7 @@
 import ntpath
 import os
 import shutil
+import struct
 
 ROOT_BLOCKED = {
     "windows", "windows.old", "program files", "program files (x86)", "programdata",
@@ -14,6 +15,8 @@ ANY_BLOCKED = {
 }
 ENV_BLOCKED = ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "APPDATA", "LOCALAPPDATA")
 DRIVE_FIXED = 3
+TRASH_NAME = "Recycle Bin"
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
 def is_blocked(path):
@@ -123,3 +126,69 @@ def trash_problem(path, size):
     if size >= capacity:
         return "This file is too large for the Recycle Bin"
     return None
+
+
+def parse_bin_record(data):
+    """Read the original path and deletion time from a Recycle Bin $I file."""
+    version, _, filetime = struct.unpack_from("<qqq", data)
+    if version == 2:
+        length = struct.unpack_from("<i", data, 24)[0]
+        raw = data[28:28 + length * 2]
+    elif version == 1:
+        raw = data[24:24 + 520]
+    else:
+        raise ValueError("Unknown Recycle Bin format")
+    path = raw.decode("utf-16-le", "surrogatepass").split("\0")[0]
+    return path.removeprefix("\\\\?\\"), filetime / 1e7 - 11644473600
+
+
+def trash_index(paths):
+    index = {}
+    for root in {os.path.splitdrive(path)[0] + "\\" for path in paths}:
+        try:
+            owners = [entry.path for entry in os.scandir(os.path.join(root, "$Recycle.Bin"))]
+        except OSError:
+            continue
+        for owner in owners:
+            try:
+                names = [name for name in os.listdir(owner) if name.upper().startswith("$I")]
+            except OSError:
+                continue
+            for name in names:
+                info = os.path.join(owner, name)
+                try:
+                    with open(info, "rb") as handle:
+                        path, when = parse_bin_record(handle.read(1 << 17))
+                except (OSError, ValueError, struct.error):
+                    continue
+                index.setdefault(os.path.normcase(path), []).append(
+                    (when, os.path.join(owner, "$R" + name[2:]), info))
+    return index
+
+
+def reminder_enabled():
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as handle:
+            winreg.QueryValueEx(handle, "CleanSweepVault")
+        return True
+    except OSError:
+        return False
+
+
+def set_reminder(program, on):
+    import winreg
+
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as handle:
+        if on:
+            winreg.SetValueEx(handle, "CleanSweepVault", 0, winreg.REG_SZ, f'"{program}" --remind')
+        elif reminder_enabled():
+            winreg.DeleteValue(handle, "CleanSweepVault")
+
+
+def ask(message):
+    import ctypes
+
+    # Yes and No buttons, a question icon, in front of other windows. 6 means Yes.
+    return ctypes.windll.user32.MessageBoxW(None, message, "CleanSweep Vault", 0x4 | 0x20 | 0x10000) == 6

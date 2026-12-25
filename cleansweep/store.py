@@ -28,26 +28,40 @@ def access_key():
     return key
 
 
-def skipped_folders():
+_settings_lock = threading.RLock()
+
+
+def settings():
     path = os.path.join(data_dir(), "settings.json")
     try:
         with open(path, encoding="ascii") as handle:
-            folders = json.load(handle)["skip"]
+            found = json.load(handle)
+        folders = found.get("skip", [])
         if not isinstance(folders, list) or not all(isinstance(f, str) for f in folders):
             raise ValueError
-        return folders
+        return found
     except FileNotFoundError:
-        return []
-    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+    except (OSError, ValueError, AttributeError):
         # Never carry on as if nothing was skipped.
-        raise ValueError(f"The list of skipped folders cannot be read: {path}") from None
+        raise ValueError(f"The settings, including skipped folders, cannot be read: {path}") from None
+
+
+def update_settings(**changes):
+    path = os.path.join(data_dir(), "settings.json")
+    with _settings_lock:
+        found = {**settings(), **changes}
+        with open(path + ".new", "w", encoding="ascii") as handle:
+            json.dump(found, handle, indent=2)
+        os.replace(path + ".new", path)
+
+
+def skipped_folders():
+    return settings().get("skip", [])
 
 
 def save_skipped_folders(folders):
-    path = os.path.join(data_dir(), "settings.json")
-    with open(path + ".new", "w", encoding="ascii") as handle:
-        json.dump({"skip": sorted(folders)}, handle, indent=2)
-    os.replace(path + ".new", path)
+    update_settings(skip=sorted(folders))
 
 
 def _key(path):
@@ -62,6 +76,8 @@ class HashCache:
         self.db = sqlite3.connect(os.path.join(data_dir(), "cache.sqlite3"), check_same_thread=False)
         self.db.execute("CREATE TABLE IF NOT EXISTS hashes (path BLOB PRIMARY KEY, size INTEGER, "
                         "mtime_ns INTEGER, partial TEXT, full TEXT)")
+        self.db.execute("CREATE TABLE IF NOT EXISTS looks (path BLOB PRIMARY KEY, size INTEGER, "
+                        "mtime_ns INTEGER, look TEXT, width INTEGER, height INTEGER)")
 
     def get(self, item):
         with self.lock:
@@ -73,6 +89,16 @@ class HashCache:
         with self.lock:
             self.db.execute("INSERT OR REPLACE INTO hashes VALUES (?,?,?,?,?)",
                             (_key(item.path), item.size, item.mtime_ns, partial, full))
+
+    def get_look(self, item):
+        with self.lock:
+            return self.db.execute("SELECT look, width, height FROM looks WHERE path=? AND size=? AND mtime_ns=?",
+                                   (_key(item.path), item.size, item.mtime_ns)).fetchone()
+
+    def put_look(self, item, look, width, height):
+        with self.lock:
+            self.db.execute("INSERT OR REPLACE INTO looks VALUES (?,?,?,?,?,?)",
+                            (_key(item.path), item.size, item.mtime_ns, look, width, height))
 
     def save(self):
         with self.lock:

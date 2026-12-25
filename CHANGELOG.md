@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.0 (2026-12-25)
+
+### Added
+- Image previews in every file list. Click one to enlarge it.
+- Undo after a cleanup, and Restore for single items in History, using the Recycle Bin or Trash.
+- A Largest page showing the biggest folders and files.
+- Similar photos: finds resized copies and near-identical shots. Nothing is selected for you.
+- An optional monthly reminder at sign-in, off by default.
+- File types: movies and series, software installers and disk images (ISO) are sorted apart from personal files.
+
+### Changed
+- Files clearly named like a film or episode are now for review instead of protected, unless they are in a personal folder.
+
 ## 0.2.0 (2026-12-25)
 
 ### Added

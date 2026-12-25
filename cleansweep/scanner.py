@@ -2,7 +2,7 @@ import os
 import stat
 from dataclasses import dataclass
 
-from . import classifier
+from . import categories, classifier
 from .platforms import current as platform
 
 
@@ -27,6 +27,7 @@ class Item:
     target: str = ""
     needs_permanent: bool = False
     needed: bool = False
+    category: str = categories.OTHER
 
 
 def resolve_roots(paths):
@@ -146,6 +147,7 @@ def scan(roots, progress, cancelled, excluded=()):
                                 ext=ext, format=classifier.file_format(ext),
                                 online_only=classifier.is_online_only(info))
                 item.needed = folder.needs(item)
+                item.category = categories.category(item.name, item.format, folder.parts)
                 item.level, item.reason = classifier.classify(item, folder)
             except OSError:
                 progress["unreadable"] += 1

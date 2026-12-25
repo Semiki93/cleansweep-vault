@@ -51,9 +51,23 @@ try:
     setup = next(f for f in files if f["name"] == "setup.exe")
     result = api("/api/delete", {"ids": [setup["id"]]})["results"][0]
     assert result["result"] == "moved to trash" and not os.path.exists(setup["path"]), result
+    back = api("/api/restore", {"ids": [result["log"]]})["results"][0]
+    assert back["ok"] and os.path.exists(setup["path"]), back
+
+    api("/api/similar", {})
+    while (state := api("/api/state"))["status"] == "matching":
+        time.sleep(0.2)
+    group = api("/api/similar")["groups"][0]
+    assert call(f"/api/preview?id={group['items'][0]['id']}", **signed).startswith(b"\xff\xd8")
+
+    assert api("/api/reminder") == {"available": True, "enabled": False}
+    assert api("/api/reminder", {"enabled": True})["enabled"]
+    # The last scan was just now, so the reminder must close by itself without asking.
+    assert subprocess.run([program, "--remind"], env={**os.environ, "CLEANSWEEP_DATA": str(data)}, timeout=60).returncode == 0
+    assert not api("/api/reminder", {"enabled": False})["enabled"]
     api("/api/quit", {})
     assert process.wait(20) == 0
-    print("Installed copy works: start, scan, Trash and quit.")
+    print("Installed copy works: start, scan, Trash, undo, photos, reminder and quit.")
 finally:
     if process.poll() is None:
         process.kill()

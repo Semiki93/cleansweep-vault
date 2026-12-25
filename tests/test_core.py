@@ -1,9 +1,13 @@
 import os
+import shutil
+import struct
 import sys
+import time
 
 import pytest
+from PIL import Image
 
-from cleansweep import actions, duplicates, history, scanner
+from cleansweep import actions, duplicates, history, photos, reminder, restore, scanner, store
 from cleansweep.platforms import linux, windows
 from cleansweep.store import HashCache
 
@@ -44,6 +48,21 @@ def test_levels(demo):
     }
     assert {name: names[name].level for name in expected} == expected
     assert all(names[name].reason for name in expected)
+
+
+def test_films_are_for_review_but_own_videos_stay_protected(demo):
+    names = by_name(run(demo)[0])
+    found = {n: (names[n].category, names[n].level) for n in (
+        "Some.Film.2019.1080p.BluRay.x264.mkv", "Birthday 2023 1080p.mp4", "Our.Show.S01E01.mkv",
+        "linuxmint.iso", "setup.exe", "tax-form.pdf")}
+    assert found == {
+        "Some.Film.2019.1080p.BluRay.x264.mkv": ("entertainment", "review"),
+        "Birthday 2023 1080p.mp4": ("entertainment", "protected"),
+        "Our.Show.S01E01.mkv": ("entertainment", "protected"),
+        "linuxmint.iso": ("disk_images", "review"),
+        "setup.exe": ("installers", "safe"),
+        "tax-form.pdf": ("personal", "review"),
+    }
 
 
 def test_apps_and_settings_are_never_listed(demo):
@@ -210,3 +229,80 @@ def test_real_trash(demo):
     result = actions.delete([item])[0]
     assert result["ok"], result
     assert result["result"] == "moved to trash" and not os.path.exists(item.path)
+
+
+def test_undo_from_real_trash(demo):
+    names = by_name(run(demo)[0])
+    chosen = [names["setup.exe"], names["empty"]]
+    results = actions.delete(chosen)
+    assert all(r["ok"] for r in results), results
+    back = restore.restore([r["log"] for r in results])
+    assert all(r["ok"] for r in back), back
+    assert (demo / "Downloads" / "setup.exe").read_bytes() == b"installer"
+    assert (demo / "Downloads" / "empty").is_dir()
+    again = restore.restore([results[0]["log"]])
+    assert not again[0]["ok"]
+
+
+def test_undo_never_overwrites(demo):
+    result = actions.delete([by_name(run(demo)[0])["setup.exe"]])[0]
+    (demo / "Downloads" / "setup.exe").write_bytes(b"newer file")
+    assert not restore.restore([result["log"]])[0]["ok"]
+    assert (demo / "Downloads" / "setup.exe").read_bytes() == b"newer file"
+
+
+def test_undo_reads_old_log_entries(app_data):
+    with open(history.log_path(), "w", encoding="ascii") as handle:
+        handle.write('{"time": "2026-12-25T18:36:14+05:00", "action": "delete", "path": "x", "size": 1, '
+                     '"ok": true, "result": "moved to trash"}\n')
+    assert history.recent()[0]["id"] == "line0" and history.recent()[0]["can_restore"]
+
+
+def test_recycle_bin_record():
+    path = "C:\\Users\\me\\a.txt"
+    data = struct.pack("<qqqi", 2, 5, 133_000_000_000_000_000, len(path) + 1) + (path + "\0").encode("utf-16-le")
+    assert windows.parse_bin_record(data) == (path, 133_000_000_000_000_000 / 1e7 - 11644473600)
+
+
+def picture(path, size, shift=0):
+    image = Image.effect_mandelbrot((600, 400), (-2.0 + shift, -1.2, 1.0 + shift, 1.2), 60)
+    image.convert("RGB").resize(size).save(path)
+
+
+def test_similar_photos(tmp_path):
+    root = tmp_path / "Downloads"
+    root.mkdir()
+    picture(root / "big.png", (600, 400))
+    picture(root / "resized.jpg", (300, 200))
+    picture(root / "other.png", (600, 400), shift=1.1)
+    Image.new("RGB", (300, 200), "white").save(root / "blank.png")
+    Image.new("RGB", (330, 220), "white").save(root / "blank2.png")
+    (root / "broken.jpg").write_bytes(b"not a picture")
+    shutil.copy(root / "big.png", root / "big copy.png")
+    items, _ = run(root)
+    progress, prints = dict.fromkeys(("checked", "to_check", "unreadable"), 0), {}
+    cache = HashCache()
+    duplicates.find(items, cache, progress, lambda: False, prints)
+    groups, pixels = photos.find_similar(items, prints, cache, progress, lambda: False)
+    assert len(groups) == 1
+    names = [items[i].name for i in groups[0]["items"]]
+    assert len(names) == 2 and names[0] in ("big.png", "big copy.png") and names[1] == "resized.jpg"
+    assert pixels[groups[0]["items"][1]] == (300, 200)
+    assert photos.find_similar(items, prints, cache, progress, lambda: False)[0] == groups
+
+
+def test_reminder_is_due_after_a_month(app_data):
+    now = time.time()
+    store.update_settings(last_scan=now - 29 * 86400)
+    assert not reminder.is_due(now)
+    store.update_settings(last_scan=now - 31 * 86400, skip=["x"])
+    assert reminder.is_due(now) and store.skipped_folders() == ["x"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Checked by the installer test on Windows")
+def test_reminder_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    linux.set_reminder("/opt/app", True)
+    assert linux.reminder_enabled()
+    linux.set_reminder("/opt/app", False)
+    assert not linux.reminder_enabled()

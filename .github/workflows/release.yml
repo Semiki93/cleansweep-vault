@@ -24,16 +24,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: python -m pip install -r requirements.txt pyinstaller pillow
+      - run: python -m pip install -r requirements.txt pyinstaller
       - name: Build program
         run: |
           $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force build | Out-Null
           python packaging/make_icon.py build/icon.ico
           if ($LASTEXITCODE) { exit 1 }
-          python -m PyInstaller --noconfirm --windowed --name CleanSweepVault --paths . --icon "$PWD/build/icon.ico" --add-data "$PWD/cleansweep/web;cleansweep/web" --specpath build packaging/launch.py
+          python -m PyInstaller --noconfirm --windowed --name CleanSweepVault --paths . --exclude-module tkinter --icon "$PWD/build/icon.ico" --add-data "$PWD/cleansweep/web;cleansweep/web" --specpath build packaging/launch.py
           if ($LASTEXITCODE) { exit 1 }
-          python packaging/licenses.py dist/CleanSweepVault/THIRD_PARTY_LICENSES.txt Send2Trash pyinstaller
+          python packaging/licenses.py dist/CleanSweepVault/THIRD_PARTY_LICENSES.txt Send2Trash Pillow pyinstaller
           if ($LASTEXITCODE) { exit 1 }
       - name: Build installer
         run: |
@@ -74,8 +74,8 @@ jobs:
           python-version: "3.13"
       - run: python -m pip install -r requirements.txt pyinstaller
       - run: |
-          python -m PyInstaller --noconfirm --name CleanSweepVault --paths . --add-data "$PWD/cleansweep/web:cleansweep/web" --specpath build packaging/launch.py
-          python packaging/licenses.py dist/CleanSweepVault/THIRD_PARTY_LICENSES.txt Send2Trash pyinstaller
+          python -m PyInstaller --noconfirm --name CleanSweepVault --paths . --exclude-module tkinter --add-data "$PWD/cleansweep/web:cleansweep/web" --specpath build packaging/launch.py
+          python packaging/licenses.py dist/CleanSweepVault/THIRD_PARTY_LICENSES.txt Send2Trash Pillow pyinstaller
           sh packaging/build_deb.sh "$(python -c 'import cleansweep; print(cleansweep.__version__)')"
       - uses: actions/upload-artifact@v4
         with:

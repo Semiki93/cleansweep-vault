@@ -81,9 +81,10 @@ def _run(item, action, permanent, digest=None, original=None):
         result.update(result=str(problem), needs_permanent=True)
     except (Skipped, OSError) as problem:
         result["result"] = str(problem)
-    history.record(action=action, path=item.path, size=item.size, hash=digest,
-                   kept=original.path if original else None, link_target=item.target or None,
-                   ok=result["ok"], result=result["result"])
+    result["log"] = history.record(
+        action=action, path=item.path, size=item.size, mtime_ns=item.mtime_ns, hash=digest,
+        kept=original.path if original else None, link_target=item.target or None,
+        ok=result["ok"], result=result["result"])
     return result
 
 

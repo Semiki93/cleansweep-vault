@@ -1,6 +1,7 @@
 import http.client
 import json
 import time
+from urllib.parse import quote
 
 import pytest
 
@@ -95,3 +96,23 @@ def test_skipping_a_folder_lasts(client, demo):
 def test_damaged_skip_list_stops_the_scan(client, demo, tmp_path):
     (tmp_path / "appdata-test" / "settings.json").write_text("{broken")
     assert client.call("POST", "/api/scan", {"paths": [str(demo)]})[0].status == 400
+
+
+def test_largest_folders(client, demo):
+    client.scan(demo)
+    top = client.call("GET", "/api/largest")[1]
+    assert [f["path"] for f in top["folders"]] == [str(demo)] and top["files"][0]["name"].startswith("sunset")
+    inner = client.call("GET", f"/api/largest?path={quote(str(demo))}")[1]
+    assert inner["parent"] == "" and inner["size"] == top["size"]
+    assert sum(f["size"] for f in inner["folders"]) == inner["size"]
+    assert client.call("GET", f"/api/largest?path={quote(str(demo.parent))}")[0].status == 400
+
+
+def test_previews(client, demo):
+    client.scan(demo)
+    files = {f["name"]: f for f in client.call("GET", "/api/files")[1]["files"]}
+    reply, data = client.call("GET", f"/api/preview?id={files['garden.png']['id']}")
+    assert reply.status == 200 and data.startswith(b"\xff\xd8")
+    assert client.call("GET", f"/api/preview?id={files['garden.png']['id']}", Cookie="")[0].status == 401
+    for name in ("tax-form.pdf", "beach.jpg"):
+        assert client.call("GET", f"/api/preview?id={files[name]['id']}")[0].status == 404

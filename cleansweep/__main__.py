@@ -7,7 +7,7 @@ import sys
 import urllib.request
 import webbrowser
 
-from . import store
+from . import reminder, store
 from .server import Server
 
 
@@ -55,7 +55,10 @@ def main():
     parser = argparse.ArgumentParser(prog="cleansweep", description="CleanSweep Vault")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true", help="print the link instead of opening it")
+    parser.add_argument("--remind", action="store_true", help="show the monthly reminder if it is due, then stop")
     options = parser.parse_args()
+    if options.remind and not reminder.run():
+        return
     if getattr(sys, "frozen", False):
         prepare_installed_app()
 

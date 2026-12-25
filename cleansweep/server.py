@@ -1,3 +1,4 @@
+import heapq
 import hmac
 import json
 import os
@@ -9,7 +10,7 @@ from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from . import actions, classifier, duplicates, history, scanner, store
+from . import actions, classifier, duplicates, history, photos, reminder, restore, scanner, store
 from .platforms import current as platform
 
 WEB = os.path.join(os.path.dirname(__file__), "web")
@@ -30,6 +31,7 @@ class App:
         self.cache = store.HashCache()
         self.items, self.groups, self.roots = {}, {}, []
         self.fingerprints, self.lookalikes = {}, []
+        self.similar, self.pixels, self.sizes = None, {}, None
         self.status, self.error = "idle", None
         self.progress = {}
         self.stop = threading.Event()
@@ -47,6 +49,7 @@ class App:
         self.stop.clear()
         self.items, self.groups, self.roots, self.error = {}, {}, roots, None
         self.fingerprints, self.lookalikes = {}, []
+        self.similar, self.pixels, self.sizes = None, {}, None
         self.progress = {"files": 0, "bytes": 0, "skipped": 0, "unreadable": 0, "checked": 0, "to_check": 0}
         self.status = "scanning"
         threading.Thread(target=self._scan, args=(roots, skip), daemon=True).start()
@@ -61,6 +64,7 @@ class App:
             self.progress["seconds"] = round(time.monotonic() - started, 1)
             self.fingerprints, self.lookalikes = prints, duplicates.lookalikes(items, prints)
             self.items, self.groups, self.status = items, groups, "ready"
+            store.update_settings(last_scan=time.time())
         except scanner.Cancelled:
             self.status = "idle"
         except Exception as problem:
@@ -68,25 +72,80 @@ class App:
         finally:
             self.lock.release()
 
+    def start_similar(self):
+        if not self.lock.acquire(blocking=False):
+            raise ValueError("Another task is still running.")
+        if self.status != "ready":
+            self.lock.release()
+            raise ValueError("Run a scan first.")
+        self.stop.clear()
+        self.error, self.status = None, "matching"
+        self.progress = {**self.progress, "checked": 0, "to_check": 0}
+        threading.Thread(target=self._similar, daemon=True).start()
+
+    def _similar(self):
+        try:
+            self.similar, self.pixels = photos.find_similar(
+                self.items, self.fingerprints, self.cache, self.progress, self.stop.is_set)
+        except scanner.Cancelled:
+            pass
+        except Exception as problem:
+            self.error = f"The photo check stopped: {problem}"
+        finally:
+            self.status = "ready"
+            self.lock.release()
+
+    def largest(self, path):
+        """Folder totals from the last scan: the chosen folder's subfolders and biggest files."""
+        if self.sizes is None:
+            totals, inside = {}, {}
+            for item in self.items.values():
+                folder, child = os.path.dirname(item.path), None
+                while True:
+                    entry = totals.setdefault(folder, [0, 0])
+                    entry[0] += item.size
+                    entry[1] += 1
+                    if child:
+                        inside.setdefault(folder, set()).add(child)
+                    if folder in self.roots or os.path.dirname(folder) == folder:
+                        break
+                    folder, child = os.path.dirname(folder), folder
+            self.sizes = totals, inside
+        totals, inside = self.sizes
+        if path and path not in totals:
+            raise ValueError("That folder is not in the last scan.")
+        folders = inside.get(path, ()) if path else [r for r in self.roots if r in totals]
+        files = [i for i in self.items.values() if not path or scanner.inside(i.path, [path])]
+        return {
+            "path": path, "size": sum(totals[f][0] for f in self.roots if f in totals) if not path else totals[path][0],
+            "parent": None if not path else "" if path in self.roots else os.path.dirname(path),
+            "folders": [{"path": f, "name": os.path.basename(f) if path else f, "size": totals[f][0],
+                         "count": totals[f][1]} for f in heapq.nlargest(100, folders, key=lambda f: totals[f][0])],
+            "files": [describe(i) for i in heapq.nlargest(25, files, key=lambda i: i.size)],
+        }
+
     def state(self):
-        levels, formats = {}, {}
+        levels, formats, types = {}, {}, {}
         for item in list(self.items.values()):
-            for table, key in ((levels, item.level), (formats, item.format)):
+            for table, key in ((levels, item.level), (formats, item.format), (types, item.category)):
                 entry = table.setdefault(key, {"count": 0, "size": 0})
                 entry["count"] += 1
                 entry["size"] += item.size
         groups = list(self.groups.values())
         return {
             "status": self.status, "error": self.error, "progress": self.progress, "roots": self.roots,
-            "levels": levels, "formats": formats, "trash": "Recycle Bin" if os.name == "nt" else "Trash",
+            "levels": levels, "formats": formats, "categories": types, "trash": platform.TRASH_NAME,
             "duplicates": total(groups, "personal"), "software": total(groups, "software"),
             "lookalikes": len(self.lookalikes),
+            "similar": None if self.similar is None else len(self.similar),
         }
 
     def filtered(self, query):
         level, fmt, text = query.get("level"), query.get("format"), query.get("q", "").lower()
+        category = query.get("category")
         found = [i for i in self.items.values()
                  if (not level or i.level == level) and (not fmt or i.format == fmt)
+                 and (not category or i.category == category)
                  and (not text or text in i.path.lower())]
         keys = {"size": lambda i: -i.size, "name": lambda i: i.name.lower(), "oldest": lambda i: i.mtime_ns}
         found.sort(key=keys.get(query.get("sort"), keys["size"]))
@@ -94,7 +153,22 @@ class App:
 
     def group_view(self, group):
         members = [self.items[i] for i in group["items"]]
-        return {**group, "items": [describe(m) for m in members]}
+        return {**group, "items": [{**describe(m), "pixels": self.pixels.get(m.id)} for m in members]}
+
+    def preview(self, query):
+        item = self.pick([int(query.get("id", 0))])[0]
+        if not photos.can_read(item):
+            raise ValueError("No preview for this file.")
+        actions.verify(item)
+        return photos.preview(item.path, query.get("size"))
+
+    def restore(self, body):
+        if not self.lock.acquire(blocking=False):
+            raise ValueError("Another task is still running.")
+        try:
+            return {"results": restore.restore(body.get("ids"))}
+        finally:
+            self.lock.release()
 
     def pick(self, ids):
         if not isinstance(ids, list) or not ids or len(set(ids)) != len(ids):
@@ -122,6 +196,10 @@ class App:
         }
         self.items = {key: item for key, item in self.items.items() if key not in gone}
         self.lookalikes = duplicates.lookalikes(self.items, self.fingerprints)
+        self.sizes = None
+        if self.similar is not None:
+            left = [{"items": [i for i in g["items"] if i not in gone]} for g in self.similar]
+            self.similar = [g for g in left if len(g["items"]) > 1]
 
     def skip_folder(self, body):
         """Add a folder to the skipped list, or take it off, and drop its files from the results."""
@@ -201,7 +279,7 @@ def is_permanent(body):
 def describe(item):
     return {"id": item.id, "path": item.path, "name": item.name, "size": item.size, "level": item.level,
             "format": item.format, "reason": item.reason, "modified": item.mtime_ns // 1_000_000,
-            "folder": os.path.dirname(item.path), "needed": item.needed}
+            "folder": os.path.dirname(item.path), "needed": item.needed, "preview": photos.can_read(item)}
 
 
 def locations():
@@ -241,7 +319,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store" if kind == "application/json" else "no-cache")
+        self.send_header("Cache-Control", "no-cache" if self.command == "GET" and urlsplit(self.path).path in STATIC else "no-store")
         self.send_header("Content-Security-Policy",
                          "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -278,6 +356,12 @@ class Handler(BaseHTTPRequestHandler):
             name, kind = STATIC[url.path]
             with open(os.path.join(WEB, name), "rb") as handle:
                 return self.reply(200, handle.read(), kind)
+        if url.path == "/api/preview" and self.signed_in():
+            try:
+                picture = self.server.app.preview(query)
+            except Exception:
+                return self.reply(404, {"error": "No preview for this file."})
+            return self.reply(200, picture, "image/jpeg")
         self.api(lambda: self.get_api(url.path, query))
 
     def do_POST(self):
@@ -327,8 +411,15 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/lookalikes":
             groups = app.lookalikes
             return {"total": len(groups), "groups": [app.group_view(g) for g in groups[offset:offset + 50]]}
+        if path == "/api/similar":
+            groups = app.similar or []
+            return {"total": len(groups), "groups": [app.group_view(g) for g in groups[offset:offset + 50]]}
+        if path == "/api/largest":
+            return app.largest(query.get("path", ""))
         if path == "/api/skipped":
             return {"skipped": store.skipped_folders()}
+        if path == "/api/reminder":
+            return {"available": reminder.available(), "enabled": reminder.enabled()}
         return None
 
     def post_api(self, path):
@@ -352,6 +443,14 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Files are still being removed. Try again when it finishes.")
             threading.Timer(0.3, self.server.shutdown).start()
             return {"ok": True}
+        if path == "/api/similar":
+            app.start_similar()
+            return {"ok": True}
+        if path == "/api/restore":
+            return app.restore(body)
+        if path == "/api/reminder":
+            reminder.set_enabled(body.get("enabled") is True)
+            return {"enabled": reminder.enabled()}
         if path == "/api/skip":
             return app.skip_folder(body)
         if path == "/api/reveal":

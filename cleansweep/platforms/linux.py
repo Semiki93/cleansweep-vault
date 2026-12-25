@@ -1,12 +1,17 @@
+import configparser
+import datetime
 import os
 import posixpath
 import re
+import shutil
 import subprocess
+from urllib.parse import unquote
 
 BLOCKED = (
     "/usr", "/etc", "/bin", "/sbin", "/boot", "/var", "/opt", "/proc", "/sys",
     "/dev", "/run", "/snap", "/root", "/srv", "/lost+found",
 )
+TRASH_NAME = "Trash"
 MOUNT_PARENTS = ("/media", "/mnt", "/run/media")
 ANY_BLOCKED = {"steamapps", "steamlibrary", "lost+found", "$recycle.bin", "system volume information"}
 # Windows folders on dual-boot drives mounted under Linux.
@@ -71,3 +76,67 @@ def is_mount_parent(path):
 
 def trash_problem(path, size):
     return None
+
+
+def _mount_of(path):
+    while not os.path.ismount(path):
+        path = os.path.dirname(path)
+    return path
+
+
+def trash_index(paths):
+    base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    folders = {(os.path.join(base, "Trash"), "/")}
+    user = os.getuid()
+    for mount in {_mount_of(path) for path in paths}:
+        folders.add((os.path.join(mount, ".Trash", str(user)), mount))
+        folders.add((os.path.join(mount, f".Trash-{user}"), mount))
+    index = {}
+    for folder, mount in folders:
+        try:
+            names = os.listdir(os.path.join(folder, "info"))
+        except OSError:
+            continue
+        for name in names:
+            info = os.path.join(folder, "info", name)
+            parser = configparser.ConfigParser(interpolation=None, strict=False)
+            try:
+                with open(info, encoding="utf-8", errors="surrogateescape") as handle:
+                    parser.read_file(handle)
+                path = unquote(parser["Trash Info"]["Path"], errors="surrogateescape")
+                when = datetime.datetime.fromisoformat(parser["Trash Info"]["DeletionDate"]).timestamp()
+            except (OSError, ValueError, KeyError, configparser.Error):
+                continue
+            data = os.path.join(folder, "files", name.removesuffix(".trashinfo"))
+            index.setdefault(posixpath.normpath(os.path.join(mount, path)), []).append((when, data, info))
+    return index
+
+
+def _autostart_file():
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    return os.path.join(base, "autostart", "cleansweep-vault.desktop")
+
+
+def reminder_enabled():
+    return os.path.exists(_autostart_file())
+
+
+def set_reminder(program, on):
+    path = _autostart_file()
+    if on:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            # TryExec makes the desktop ignore this file once the app is uninstalled.
+            handle.write("[Desktop Entry]\nType=Application\nName=CleanSweep Vault reminder\n"
+                         f'TryExec={program}\nExec="{program}" --remind\nTerminal=false\n')
+    elif os.path.exists(path):
+        os.unlink(path)
+
+
+def ask(message):
+    if shutil.which("zenity"):
+        return subprocess.run(["zenity", "--question", "--title=CleanSweep Vault", f"--text={message}"],
+                              check=False).returncode == 0
+    if shutil.which("notify-send"):
+        subprocess.run(["notify-send", "CleanSweep Vault", message], check=False)
+    return False

@@ -21,6 +21,10 @@ WizardStyle=modern
 [Tasks]
 Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
 
+[Registry]
+; Takes the optional reminder away when the app is uninstalled.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "CleanSweepVault"; Flags: uninsdeletevalue
+
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\_internal"
 

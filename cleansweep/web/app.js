@@ -8,11 +8,17 @@ const FORMATS = {
   images: "Images", videos: "Videos", audio: "Audio", documents: "Documents",
   archives: "Archives & installers", other: "Other",
 };
-const VIEWS = { select: "Folders", dashboard: "Dashboard", files: "Files", duplicates: "Duplicates", history: "History" };
+const CATEGORIES = {
+  personal: "Personal files", entertainment: "Movies & series", installers: "Software installers",
+  disk_images: "Disk images (ISO)", other: "Everything else",
+};
+const VIEWS = { select: "Folders", dashboard: "Dashboard", files: "Files", largest: "Largest", duplicates: "Duplicates", history: "History" };
+
+const BUSY = ["scanning", "comparing", "matching"];
 
 let state = {};
 let kind = "personal";
-let filter = { level: "safe", format: "", q: "", sort: "size" };
+let filter = { level: "safe", category: "", format: "", q: "", sort: "size" };
 const selected = new Map();
 
 function h(tag, props = {}, ...children) {
@@ -34,6 +40,17 @@ function bytes(value) {
 }
 
 const count = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
+function thumb(file) {
+  if (!file.preview) return null;
+  const link = `/api/preview?id=${file.id}&v=${file.modified}-${file.size}`;
+  const button = h("button", { className: "thumb", "aria-label": `Enlarge ${file.name}`, onclick: (event) => {
+    event.preventDefault();
+    showDialog(file.name, [h("img", { className: "large", src: `${link}&size=large`, alt: file.name }), h("p", { className: "path" }, file.path)],
+      [h("button", { onclick: () => dialog.close() }, "Close")]);
+  } });
+  button.append(h("img", { loading: "lazy", alt: "", onerror: () => button.remove(), src: link }));
+  return button;
+}
 const fileButtons = (file, view) => h("span", { className: "links" },
   h("button", { className: "link", onclick: () => api("reveal", { id: file.id }).catch(fail) }, "Show in folder"),
   h("button", { className: "link", onclick: () => skipFolder(file.folder, view) }, "Always skip this folder"));
@@ -88,7 +105,7 @@ async function show(view) {
   try {
     state = await api("state");
     quit.hidden = false;
-    if (["scanning", "comparing"].includes(state.status)) view = "scan";
+    if (BUSY.includes(state.status)) view = "scan";
     else if (view !== "history" && state.status !== "ready") view = "select";
     nav.replaceChildren(...(view === "scan" ? [] : Object.entries(VIEWS)
       .filter(([key]) => state.status === "ready" || ["select", "history"].includes(key))
@@ -102,7 +119,7 @@ async function show(view) {
 }
 
 const views = { select: selectView, scan: scanView, dashboard: dashboardView,
-  files: filesView, duplicates: duplicatesView, history: historyView };
+  files: filesView, largest: largestView, duplicates: duplicatesView, history: historyView };
 
 async function skipFolder(path, view) {
   const yes = await confirmDialog("Always skip this folder?", () => [
@@ -116,6 +133,7 @@ async function skipFolder(path, view) {
 async function selectView() {
   const { locations } = await api("locations");
   const { skipped } = await api("skipped");
+  const reminder = await api("reminder");
   const chosen = new Set(locations.filter((l) => l.default).map((l) => l.path));
   const extra = [];
   const list = h("ul", { className: "rows" });
@@ -149,7 +167,11 @@ async function selectView() {
       h("button", { onclick: () => api("skip", { path, skip: false }).then(() => show("select")).catch(fail) }, "Stop skipping")))),
     h("button", { onclick: () => browse(locations[0]?.path, (path) => {
       api("skip", { path, skip: true }).then(() => show("select")).catch(fail);
-    }) }, "Add a folder to skip")));
+    }) }, "Add a folder to skip"),
+    reminder.available && h("h2", {}, "Reminder"),
+    reminder.available && h("label", { className: "check" }, h("input", { type: "checkbox", checked: reminder.enabled, onchange: (e) => {
+      api("reminder", { enabled: e.target.checked }).catch((problem) => { e.target.checked = !e.target.checked; fail(problem); });
+    } }), "Remind me at sign-in when my last scan was a month ago")));
 }
 
 async function browse(path, pick) {
@@ -175,27 +197,29 @@ async function scanView() {
   const bar = h("progress", {});
   main.replaceChildren(h("section", { className: "narrow" }, title, bar, detail,
     h("button", { onclick: () => api("cancel", {}).catch(fail) }, "Cancel")));
-  while (["scanning", "comparing"].includes(state.status)) {
+  const matching = state.status === "matching";
+  while (BUSY.includes(state.status)) {
     const p = state.progress;
     if (state.status === "scanning") {
       title.textContent = "Looking through your folders";
       detail.textContent = `${count(p.files, "file")} found, ${bytes(p.bytes)}`;
       bar.removeAttribute("value");
     } else {
-      title.textContent = "Checking for duplicates";
-      detail.textContent = `${p.checked.toLocaleString()} of ${p.to_check.toLocaleString()} possible matches checked`;
+      title.textContent = matching ? "Comparing your photos" : "Checking for duplicates";
+      detail.textContent = `${p.checked.toLocaleString()} of ${p.to_check.toLocaleString()} ${matching ? "photos" : "possible matches"} checked`;
       bar.max = p.to_check || 1;
       bar.value = p.checked;
     }
     await new Promise((resolve) => setTimeout(resolve, 400));
     state = await api("state");
   }
-  show(state.status === "ready" ? "dashboard" : "select");
+  await show(state.status !== "ready" ? "select" : matching ? "duplicates" : "dashboard");
+  if (matching && state.error) fail(new Error(state.error));
 }
 
 function dashboardView() {
   const none = { count: 0, size: 0 };
-  const open = (change) => { filter = { level: "", format: "", q: "", sort: "size", ...change }; selected.clear(); show("files"); };
+  const open = (change) => { filter = { level: "", category: "", format: "", q: "", sort: "size", ...change }; selected.clear(); show("files"); };
   const row = (label, data, click) => h("li", {}, h("button", { className: "plain split", onclick: click },
     h("span", {}, label), h("span", {}, `${count(data.count, "item")}, ${bytes(data.size)}`)));
   const safe = state.levels.safe || none;
@@ -210,6 +234,8 @@ function dashboardView() {
     h("div", { className: "columns" },
       h("section", {}, h("h2", {}, "By importance"), h("ul", { className: "rows" },
         Object.keys(LEVELS).map((k) => row(badge(k), state.levels[k] || none, () => open({ level: k }))))),
+      h("section", {}, h("h2", {}, "By type"), h("ul", { className: "rows" },
+        Object.keys(CATEGORIES).map((k) => row(CATEGORIES[k], state.categories[k] || none, () => open({ category: k }))))),
       h("section", {}, h("h2", {}, "By format"), h("ul", { className: "rows" },
         Object.keys(FORMATS).map((k) => row(FORMATS[k], state.formats[k] || none, () => open({ format: k })))))),
     h("p", { className: "note" }, `Scanned ${count(state.progress.files, "file")} in ${state.progress.seconds} seconds. `
@@ -240,7 +266,7 @@ function filesView() {
         h("input", { type: "checkbox", disabled: f.level === "protected", checked: selected.has(f.id), onchange: (e) => {
           if (e.target.checked) selected.set(f.id, f.size); else selected.delete(f.id);
           update();
-        } }),
+        } }), thumb(f),
         h("span", { className: "grow" }, h("b", {}, f.name), h("small", {}, f.path), h("small", {}, f.reason), fileButtons(f, "files")),
         badge(f.level), h("span", { className: "size" }, bytes(f.size))))));
       shown += data.files.length;
@@ -256,6 +282,7 @@ function filesView() {
   main.replaceChildren(h("h1", {}, "Files"),
     h("div", { className: "filters" },
       choice("Importance", "level", { "": "All", ...LEVELS }),
+      choice("Type", "category", { "": "All", ...CATEGORIES }),
       choice("Format", "format", { "": "All", ...FORMATS }),
       choice("Sort by", "sort", { size: "Largest", oldest: "Oldest", name: "Name" }),
       h("label", {}, "Search", h("input", { type: "search", value: filter.q, oninput: (e) => {
@@ -278,6 +305,25 @@ function filesView() {
   return load(true);
 }
 
+async function largestView(path = "") {
+  const data = await api(`largest?path=${encodeURIComponent(path)}`);
+  const open = (next) => largestView(next).catch(fail);
+  const top = data.folders[0]?.size || 1;
+  main.replaceChildren(h("h1", {}, "Largest files and folders"),
+    h("p", {}, "Totals cover the files CleanSweep listed. Locked and skipped folders are not counted."),
+    h("p", { className: "path" }, data.path ? `${data.path}, ${bytes(data.size)}` : `All scanned folders, ${bytes(data.size)}`),
+    ...(data.parent === null ? [] : [h("button", { onclick: () => open(data.parent) }, "Up one level")]),
+    h("div", { className: "columns" },
+      h("section", {}, h("h2", {}, "Folders"), data.folders.length ? h("ul", { className: "rows" }, data.folders.map((f) => h("li", {},
+        h("button", { className: "plain", onclick: () => open(f.path) },
+          h("span", { className: "split" }, h("span", { className: "path" }, f.name), h("span", { className: "size" }, bytes(f.size))),
+          h("meter", { max: top, value: f.size, "aria-hidden": "true" }),
+          h("small", {}, count(f.count, "item")))))) : h("p", {}, "No folders inside this one.")),
+      h("section", {}, h("h2", {}, "Largest files"), h("ul", { className: "rows copies" }, data.files.map((f) => h("li", {}, thumb(f),
+        h("span", { className: "grow" }, h("b", {}, f.name), h("small", {}, f.path), fileButtons(f, "largest")),
+        h("span", { className: "size" }, bytes(f.size))))))));
+}
+
 async function removeSelected() {
   const ids = [...selected.keys()];
   const yes = await confirmDialog("Remove these items?", () => [
@@ -290,14 +336,52 @@ async function removeSelected() {
 const KINDS = {
   personal: ["Duplicates", "Checked twice: the file sizes match, and so do the SHA-256 checksums of the full contents. Copies in protected folders are never selected for you."],
   software: ["Project & program files", "These files are identical, but projects and programs often need each copy. Nothing is selected for you. Leave them alone unless you are sure."],
+  similar: ["Similar photos", "These photos look alike but are not identical, such as resized copies or shots taken moments apart. Compare them before removing any. Nothing is selected for you, and protected photos stay locked."],
   different: ["Not duplicates", "These files share a name, but their size or checksum shows the contents differ. Keep them, unless you check them yourself."],
 };
 
 function kindTabs() {
-  const counts = { personal: state.duplicates.groups, software: state.software.groups, different: state.lookalikes };
+  const counts = { personal: state.duplicates.groups, software: state.software.groups, similar: state.similar, different: state.lookalikes };
   return [h("h1", {}, KINDS[kind][0]), h("div", { className: "tabs" }, Object.entries(KINDS).map(([key, [label]]) => h("button", {
     "aria-pressed": String(key === kind), onclick: () => { kind = key; show("duplicates"); },
-  }, `${label} (${counts[key].toLocaleString()})`))), h("p", {}, KINDS[kind][1])];
+  }, counts[key] === null ? label : `${label} (${counts[key].toLocaleString()})`))), h("p", {}, KINDS[kind][1])];
+}
+
+async function similarView() {
+  const look = h("button", { className: state.similar === null ? "primary" : "", onclick: async () => {
+    try { await api("similar", {}); show("scan"); } catch (problem) { fail(problem); }
+  } }, state.similar === null ? "Look for similar photos" : "Check again");
+  if (state.similar === null) {
+    main.replaceChildren(...kindTabs(), look);
+    return;
+  }
+  selected.clear();
+  const list = h("div", {});
+  const more = h("button", { onclick: () => load().catch(fail) }, "Show more");
+  const remove = h("button", { className: "primary", onclick: removeSelected });
+  const update = () => {
+    remove.disabled = !selected.size;
+    remove.textContent = selected.size ? `Remove ${count(selected.size, "photo")} (${bytes(sum([...selected.values()]))})` : "No photos selected";
+  };
+  let shown = 0;
+  async function load() {
+    const data = await api(`similar?offset=${shown}`);
+    list.append(...data.groups.map((group) => h("section", {}, h("h2", {}, count(group.items.length, "similar photo")),
+      h("ul", { className: "rows copies" }, group.items.map((f) => h("li", {}, thumb(f),
+        h("span", { className: "grow" }, h("b", {}, f.name), h("small", {}, f.path),
+          h("small", {}, `${f.pixels.join(" × ")} pixels, ${bytes(f.size)}`), fileButtons(f, "duplicates")),
+        badge(f.level),
+        h("label", {}, h("input", { type: "checkbox", disabled: f.level === "protected", onchange: (e) => {
+          if (e.target.checked) selected.set(f.id, f.size); else selected.delete(f.id);
+          update();
+        } }), "Remove")))))));
+    shown += data.groups.length;
+    more.hidden = shown >= data.total;
+    if (!data.total) list.append(h("p", {}, "No similar photos found."));
+  }
+  main.replaceChildren(...kindTabs(), list, more, h("div", { className: "bar" }, look, remove));
+  update();
+  await load();
 }
 
 async function differentView() {
@@ -307,7 +391,7 @@ async function differentView() {
   async function load() {
     const data = await api(`lookalikes?offset=${shown}`);
     list.append(...data.groups.map((group) => h("section", {}, h("h2", {}, group.reason),
-      h("ul", { className: "rows copies" }, group.items.map((f) => h("li", {},
+      h("ul", { className: "rows copies" }, group.items.map((f) => h("li", {}, thumb(f),
         h("span", { className: "grow" }, h("b", {}, f.name), h("small", {}, f.path), fileButtons(f, "duplicates")),
         badge(f.level), h("span", { className: "size" }, bytes(f.size), h("small", {}, `${f.size.toLocaleString()} bytes`))))))));
     shown += data.groups.length;
@@ -320,6 +404,7 @@ async function differentView() {
 
 async function duplicatesView() {
   if (kind === "different") return differentView();
+  if (kind === "similar") return similarView();
   const list = h("div", {});
   const choices = new Map();
   const merge = h("button", { className: "primary", onclick: () => mergeSelected(choices) });
@@ -336,7 +421,7 @@ async function duplicatesView() {
     choices.set(group.id, choice);
     const rows = h("ul", { className: "rows copies" });
     const draw = () => {
-      rows.replaceChildren(...group.items.map((f) => h("li", { className: f.id === choice.keep ? "keep" : "" },
+      rows.replaceChildren(...group.items.map((f) => h("li", { className: f.id === choice.keep ? "keep" : "" }, thumb(f),
         h("span", { className: "grow" }, h("b", {}, f.name), h("small", {}, f.path),
           h("small", {}, `Modified ${new Date(f.modified).toLocaleDateString()}`), fileButtons(f, "duplicates")),
         badge(f.level),
@@ -416,8 +501,27 @@ function summary(action, body, results) {
     table(`Cannot go to the ${state.trash}`, stuck),
     h("div", { className: "actions start" },
       h("button", { className: "primary", onclick: () => show("dashboard") }, "Back to dashboard"),
+      done.length > gone.length && h("button", { onclick: () => undo(done.filter((r) => r.result !== "deleted permanently").map((r) => r.log)) }, "Undo"),
       stuck.length > 0 && h("button", { className: "danger", onclick: () => removeForGood(action, body, stuck) }, "Delete these permanently"))));
   main.focus();
+}
+
+async function undo(ids) {
+  main.replaceChildren(h("section", { className: "narrow" }, h("h1", {}, "Putting files back"), h("progress", {})));
+  try {
+    const { results } = await api("restore", { ids });
+    const back = results.filter((r) => r.ok).length;
+    const stuck = results.filter((r) => !r.ok);
+    main.replaceChildren(h("div", {}, h("h1", {}, `${count(back, "item")} restored`),
+      back > 0 && h("p", {}, "They are back where they were. Scan again to see them in your lists."),
+      stuck.length > 0 && h("section", {}, h("h2", {}, "Not restored"), h("ul", { className: "rows" },
+        stuck.slice(0, 200).map((r) => h("li", {}, h("b", {}, r.path), h("small", {}, r.result))))),
+      h("div", { className: "actions start" }, h("button", { className: "primary", onclick: () => show("history") }, "Open history"))));
+    main.focus();
+  } catch (problem) {
+    await show("history");
+    fail(problem);
+  }
 }
 
 async function removeForGood(action, body, stuck) {
@@ -439,9 +543,10 @@ async function historyView() {
   const data = await api("history");
   main.replaceChildren(h("h1", {}, "History"),
     h("p", { className: "note" }, `Full log: ${data.file}`),
-    data.entries.length ? h("ul", { className: "rows" }, data.entries.map((e) => h("li", {}, h("span", {},
+    data.entries.length ? h("ul", { className: "rows" }, data.entries.map((e) => h("li", { className: "skipped" }, h("span", { className: "grow" },
       h("b", {}, e.path), h("small", {}, `${new Date(e.time).toLocaleString()}: ${e.result}`),
-      e.kept && h("small", {}, `Kept: ${e.kept}`))))) : h("p", {}, "Nothing has been removed yet."));
+      e.kept && h("small", {}, `Kept: ${e.kept}`)),
+      e.restored ? h("small", {}, "Restored") : e.can_restore && h("button", { onclick: () => undo([e.id]) }, "Restore")))) : h("p", {}, "Nothing has been removed yet."));
 }
 
 quit.addEventListener("click", async () => {
