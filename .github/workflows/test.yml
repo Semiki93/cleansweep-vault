@@ -1,0 +1,40 @@
+name: Demo data tests
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.13"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+      PYTHONUTF8: "1"
+      SCREENSHOT_DIR: ${{ github.workspace }}/screenshots
+      CLEANSWEEP_DATA: ${{ github.workspace }}/speed-data
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -r requirements.txt pytest playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m pytest -v --basetemp "${{ runner.temp }}/demo-tests"
+      - name: Time 100,000 demo files
+        run: |
+          python tests/demo_data.py "${{ runner.temp }}/speed"
+          python tests/speed.py "${{ runner.temp }}/speed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-${{ matrix.os }}-${{ matrix.python }}
+          path: screenshots
