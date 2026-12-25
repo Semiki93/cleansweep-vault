@@ -18,6 +18,7 @@ const BUSY = ["scanning", "comparing", "matching"];
 
 let state = {};
 let kind = "personal";
+let photoCheck = false;
 let filter = { level: "safe", category: "", format: "", q: "", sort: "size" };
 const selected = new Map();
 
@@ -138,7 +139,7 @@ async function selectView() {
   const extra = [];
   const list = h("ul", { className: "rows" });
   const start = h("button", { className: "primary", onclick: async () => {
-    try { await api("scan", { paths: [...chosen] }); selected.clear(); show("scan"); } catch (problem) { fail(problem); }
+    try { await api("scan", { paths: [...chosen] }); selected.clear(); photoCheck = false; show("scan"); } catch (problem) { fail(problem); }
   } }, "Start scan");
   const draw = () => {
     list.replaceChildren(...[...locations, ...extra].map((l) => h("li", {}, h("label", {},
@@ -197,7 +198,9 @@ async function scanView() {
   const bar = h("progress", {});
   main.replaceChildren(h("section", { className: "narrow" }, title, bar, detail,
     h("button", { onclick: () => api("cancel", {}).catch(fail) }, "Cancel")));
-  const matching = state.status === "matching";
+  // A quick photo check can finish before this page first looks, so the status alone is not enough.
+  const matching = photoCheck || state.status === "matching";
+  photoCheck = false;
   while (BUSY.includes(state.status)) {
     const p = state.progress;
     if (state.status === "scanning") {
@@ -349,7 +352,7 @@ function kindTabs() {
 
 async function similarView() {
   const look = h("button", { className: state.similar === null ? "primary" : "", onclick: async () => {
-    try { await api("similar", {}); show("scan"); } catch (problem) { fail(problem); }
+    try { await api("similar", {}); photoCheck = true; show("scan"); } catch (problem) { fail(problem); }
   } }, state.similar === null ? "Look for similar photos" : "Check again");
   if (state.similar === null) {
     main.replaceChildren(...kindTabs(), look);
