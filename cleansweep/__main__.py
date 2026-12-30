@@ -61,6 +61,10 @@ def main():
         return
     if getattr(sys, "frozen", False):
         prepare_installed_app()
+    try:
+        store.data_dir()
+    except OSError as problem:
+        stop_with(f"CleanSweep cannot create its data folder. Free some disk space, then try again. {problem}")
 
     server = None
     try:

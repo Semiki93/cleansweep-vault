@@ -28,6 +28,7 @@ MAX_BODY = 32 * 1024 * 1024
 class App:
     def __init__(self):
         self.lock = threading.Lock()
+        history.set_aside()
         self.cache = store.HashCache()
         self.items, self.groups, self.roots = {}, {}, []
         self.fingerprints, self.lookalikes = {}, []
@@ -64,7 +65,11 @@ class App:
             self.progress["seconds"] = round(time.monotonic() - started, 1)
             self.fingerprints, self.lookalikes = prints, duplicates.lookalikes(items, prints)
             self.items, self.groups, self.status = items, groups, "ready"
-            store.update_settings(last_scan=time.time())
+            try:
+                store.update_settings(last_scan=time.time())
+            except (OSError, ValueError):
+                # Only the monthly reminder uses this. The results matter more.
+                pass
         except scanner.Cancelled:
             self.status = "idle"
         except Exception as problem:
@@ -166,7 +171,8 @@ class App:
         if not self.lock.acquire(blocking=False):
             raise ValueError("Another task is still running.")
         try:
-            return {"results": restore.restore(body.get("ids"))}
+            with history.room():
+                return {"results": restore.restore(body.get("ids"))}
         finally:
             self.lock.release()
 
@@ -183,7 +189,8 @@ class App:
         try:
             if self.status != "ready":
                 raise ValueError("Run a scan first.")
-            results = work()
+            with history.room():
+                results = work()
             self._forget({r["id"] for r in results if r["ok"]})
             return {"results": results}
         finally:

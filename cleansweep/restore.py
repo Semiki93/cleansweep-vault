@@ -78,13 +78,20 @@ def restore(ids):
     for entry in chosen:
         result = {"path": entry["path"], "size": entry["size"], "ok": False}
         try:
+            log = history.start(action="restore", path=entry["path"], size=entry["size"], restores=entry["id"])
+        except OSError:
+            # Getting a file back matters more than the note about it.
+            log = None
+        try:
             if not entry["can_restore"]:
                 raise NotRestored("This cannot be restored")
             _put_back(entry, index)
             result.update(ok=True, result="restored")
-        except (NotRestored, OSError) as problem:
+        except Exception as problem:
             result["result"] = str(problem)
-        history.record(action="restore", path=entry["path"], size=entry["size"], restores=entry["id"],
-                       ok=result["ok"], result=result["result"])
+        if log:
+            history.finish(log, result["ok"], result["result"])
+        elif result["ok"]:
+            result["result"] = "restored, but this could not be logged"
         results.append(result)
     return results
