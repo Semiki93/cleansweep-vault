@@ -7,6 +7,9 @@ from .platforms import current as platform
 
 # The log entry is written just after the move, so the two times are close but not equal.
 MAX_SECONDS_APART = 120
+# An unfinished entry only knows when the removal began, and checking large copies first can take a while.
+MAX_SECONDS_UNFINISHED = 3600
+IN_TRASH = {"moved to trash", history.UNFINISHED}
 
 
 class NotRestored(Exception):
@@ -29,6 +32,7 @@ def _move(source, target):
 
 def _find(entry, index):
     logged = history.timestamp(entry)
+    limit = MAX_SECONDS_UNFINISHED if entry["result"] == history.UNFINISHED else MAX_SECONDS_APART
     matches = []
     for when, data, info in index.get(os.path.normcase(entry["path"]), ()):
         try:
@@ -37,7 +41,7 @@ def _find(entry, index):
             continue
         if (stat.S_ISREG(found.st_mode) and found.st_size == entry["size"]
                 and entry.get("mtime_ns") in (None, found.st_mtime_ns)
-                and abs(when - logged) <= MAX_SECONDS_APART):
+                and abs(when - logged) <= limit):
             matches.append((abs(when - logged), data, info))
     if not matches:
         raise NotRestored(f"No longer in the {platform.TRASH_NAME}")
@@ -51,7 +55,7 @@ def _put_back(entry, index):
         raise NotRestored("Location is locked")
     if os.path.lexists(path):
         raise NotRestored("Something else is there now")
-    if entry["result"] == "moved to trash":
+    if entry["result"] in IN_TRASH:
         data, info = _find(entry, index)
     os.makedirs(parent, exist_ok=True)
     if os.path.normcase(os.path.realpath(parent)) != os.path.normcase(parent):
@@ -73,7 +77,7 @@ def restore(ids):
     if not isinstance(ids, list) or not ids or any(i not in entries for i in ids):
         raise ValueError("Those items are not in the history.")
     chosen = [entries[i] for i in dict.fromkeys(ids)]
-    index = platform.trash_index([e["path"] for e in chosen if e["result"] == "moved to trash"])
+    index = platform.trash_index([e["path"] for e in chosen if e["result"] in IN_TRASH])
     results = []
     for entry in chosen:
         result = {"path": entry["path"], "size": entry["size"], "ok": False}

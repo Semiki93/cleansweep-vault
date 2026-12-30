@@ -73,7 +73,8 @@ def main():
     except OSError:
         code = running_code(options.port)
         if not code:
-            stop_with(f"Port {options.port} is used by another program. Close it, or start with --port 8766.")
+            stop_with(f"Port {options.port} is already in use, by another program or by a CleanSweep that is still "
+                      "running. Close it first, or start with --port 8766.")
 
     link = f"http://127.0.0.1:{options.port}/launch?code={code}"
     if options.no_browser:

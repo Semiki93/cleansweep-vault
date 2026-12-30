@@ -22,7 +22,7 @@ class NoTrash(Exception):
 def verify(item):
     """Confirm the item is still exactly what was scanned."""
     parent = os.path.dirname(item.path)
-    if platform.is_blocked(parent) or scanner.hidden_above(parent):
+    if platform.is_blocked(parent) or scanner.hidden_above(item.path if item.kind == "folder" else parent):
         raise Skipped("Location is locked")
     if os.path.normcase(os.path.realpath(parent)) != os.path.normcase(parent):
         raise Skipped("Its folder now points somewhere else")
@@ -62,6 +62,10 @@ def _remove(item, permanent):
         send2trash(item.path)
     except TrashPermissionError:
         raise NoTrash("This drive has no usable Trash") from None
+    except OSError as problem:
+        if problem.errno == errno.ENOSPC and os.path.lexists(item.path):
+            raise NoTrash(f"This drive is too full to use the {platform.TRASH_NAME}") from None
+        raise
     if os.path.lexists(item.path):
         raise Skipped("The system did not move it")
     return "moved to trash"
@@ -77,9 +81,9 @@ def _not_logged(problem):
 def _run(item, action, permanent, digest=None, original=None):
     result = {"id": item.id, "path": item.path, "size": item.size, "ok": False, "needs_permanent": False, "log": None}
     try:
-        # Nothing is removed unless its log entry is already on the disk.
+        # Nothing is removed unless its log entry was written. Permanent deletion also waits for the disk itself.
         entry = history.start(
-            action=action, path=item.path, size=item.size, mtime_ns=item.mtime_ns, hash=digest,
+            sync=permanent, action=action, path=item.path, size=item.size, mtime_ns=item.mtime_ns, hash=digest,
             kept=original.path if original else None, link_target=item.target or None)
     except OSError as problem:
         result["result"] = _not_logged(problem)

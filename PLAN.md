@@ -96,12 +96,14 @@ Similar photos are a separate check that the user starts. It compares a 128-bit 
 - Empty folders and broken links are removed directly, because they hold no data.
 - Links and junctions are never followed.
 - Each removal is logged before it happens, and the outcome is written over the same line. If it cannot be logged, the file stays. A failed log never blocks a restore.
-- Up to 1 MB is kept aside in `reserve.bin` and released during removals and restores, so the log still works on a full disk. If the disk is already full on the first start, the user must free a little space first.
+- Up to 1 MB is kept aside in `reserve.bin` and released during removals and restores, which is enough for a small cleanup on a full disk. If the disk is already full on the first start, the user must free a little space first.
+- If a drive is too full for its Recycle Bin or Trash, the file stays and permanent deletion is offered instead. Windows may otherwise delete it for good without saying so.
 - One failed item never stops the rest of a batch.
 - Each removal and restore is logged with time, path, size, hash if known, and result.
 
 **Undo**
 - A file is restored only if its path, size, modified date and removal time match the log.
+- If the app closed before it could log the outcome, Restore is still offered, with the same matching but a wider time limit.
 - Nothing is ever overwritten.
 
 **Local server**

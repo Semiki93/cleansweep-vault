@@ -16,6 +16,8 @@ ANY_BLOCKED = {
 ENV_BLOCKED = ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "APPDATA", "LOCALAPPDATA")
 DRIVE_FIXED = 3
 TRASH_NAME = "Recycle Bin"
+# The Recycle Bin needs a little space for its own record of each file.
+MIN_FREE = 256 * 1024
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
@@ -137,6 +139,11 @@ def trash_problem(path, size):
         capacity = shutil.disk_usage(root).total // 20
     if size >= capacity:
         return "This file is too large for the Recycle Bin"
+    try:
+        if shutil.disk_usage(root).free < MIN_FREE:
+            return "This drive is too full to use the Recycle Bin safely"
+    except OSError:
+        return "The Recycle Bin could not be checked for this drive"
     return None
 
 

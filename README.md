@@ -45,7 +45,7 @@ That browser app is only the window. A web app cannot read your disks by itself,
 - Every file is checked again just before removal, and skipped if it changed.
 - Files go to the Recycle Bin or Trash. Permanent deletion is offered only when that is unavailable, and cannot be undone.
 - Empty folders and broken links are removed directly. Undo recreates them.
-- Nothing is removed unless it can be logged first. The app keeps up to 1 MB of disk space aside for this, so it still works when the disk is full.
+- Nothing is removed unless it can be logged first. The app keeps up to 1 MB of disk space aside for this, enough for a small cleanup when the disk is full.
 - Removals and restores are logged in `cleanup_history.log`; the History page shows where it is.
 
 ## Development

@@ -67,12 +67,13 @@ def test_hidden_folders_are_locked_but_the_drive_root_is_not(tree, monkeypatch):
 def test_folders_hidden_after_the_scan_are_left_alone(tree, fake_trash, monkeypatch):
     progress = dict.fromkeys(("files", "bytes", "skipped", "unreadable"), 0)
     items = scanner.scan([str(tree)], progress, lambda: False).values()
-    item = next(i for i in items if i.name == "inner.bin")
+    chosen = [i for i in items if i.name in ("inner.bin", "nothing")]
+    assert len(chosen) == 2
     monkeypatch.setattr(scanner.platform, "is_hidden",
-                        lambda folder: REASON if os.path.basename(folder) == "secret" else None)
-    result = actions.delete([item])[0]
-    assert not result["ok"] and result["result"] == "Location is locked"
-    assert not fake_trash and os.path.exists(item.path)
+                        lambda folder: REASON if os.path.basename(folder) in ("inner", "nothing") else None)
+    results = actions.delete(chosen)
+    assert [r["result"] for r in results] == ["Location is locked"] * 2
+    assert not fake_trash and all(os.path.exists(i.path) for i in chosen)
 
 
 @pytest.mark.parametrize("bits, locked", [

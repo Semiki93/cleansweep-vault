@@ -26,7 +26,8 @@ Do this in each place below.
 | Linux Mint, USB drive | The file goes to the drive's own Trash, or the app says there is none | |
 | Windows, USB drive | The app says the drive has no Recycle Bin and does **not** delete the file. Cancel there | |
 | Windows, network drive | Same as the USB drive | |
-| Windows, OneDrive folder | Set one file to **Free up space** first. Scanning must not download it, and it should be listed as online only | |
+| Windows, OneDrive folder | Set the `.iso` file to **Free up space** first. Scanning must not download it, and its reason should say it is stored online only. Skip removing it | |
+| Windows, nearly full USB **hard drive** or spare partition | Fill it with copied files until under 200 KB is free. The app should say the drive is too full, or has no Recycle Bin, and must **not** say the file was moved | |
 | Windows, hidden folder | Tick **Hidden** in a folder's Properties. It should be locked in the folder picker, and its files not listed | |
 
 If something goes wrong, note the version, the place, the step and the exact message.

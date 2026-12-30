@@ -33,7 +33,14 @@ def is_due(now=None):
 
 def run():
     """Show the reminder if it is due. Returns True if the user wants to open the app."""
-    if not is_due():
+    try:
+        if not is_due():
+            return False
+    except (OSError, ValueError):
         return False
-    store.update_settings(reminded=time.time())
+    try:
+        store.update_settings(reminded=time.time())
+    except (OSError, ValueError):
+        # On a full disk the reminder is worth showing even if that cannot be saved.
+        pass
     return platform.ask("It has been a month since your last CleanSweep scan. Open CleanSweep Vault now?")

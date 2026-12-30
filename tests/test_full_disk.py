@@ -4,11 +4,12 @@ import io
 import json
 import os
 import sqlite3
+import sys
 from types import SimpleNamespace
 
 import pytest
 
-from cleansweep import actions, duplicates, history, photos, restore, scanner, store
+from cleansweep import actions, duplicates, history, photos, reminder, restore, scanner, store
 from cleansweep.store import HashCache
 from test_server import Client
 
@@ -31,11 +32,11 @@ def fail_append(monkeypatch, *calls):
     """Make the log refuse new lines on the given calls, counted from 1. No numbers means every call."""
     real, count = history._append, []
 
-    def append(line):
+    def append(line, *options):
         count.append(line)
         if not calls or len(count) in calls:
             full()
-        return real(line)
+        return real(line, *options)
 
     monkeypatch.setattr(history, "_append", append)
 
@@ -215,7 +216,69 @@ def test_outcome_that_cannot_be_written_in_place(demo, fake_trash, monkeypatch, 
     result = actions.delete(items)[0]
     assert result["ok"] and result["result"] == "moved to trash" and not os.path.exists(items[0].path)
     entry = next(e for e in history.entries() if e["id"] == result["log"])
-    assert entry["path"] == items[0].path and entry["can_restore"] == can_append
+    assert entry["path"] == items[0].path and entry["can_restore"]
+
+
+def test_undo_when_the_outcome_was_never_logged(demo, monkeypatch):
+    item = pick(demo, "setup.exe")[0]
+
+    def no_updates(path, mode="r", **options):
+        return full() if mode == "r+b" else open(path, mode, **options)
+
+    monkeypatch.setattr(history, "open", no_updates, raising=False)
+    fail_append(monkeypatch, 2)
+    result = actions.delete([item])[0]
+    assert result["ok"] and history.entries()[0]["result"] == history.UNFINISHED
+    back = restore.restore([result["log"]])[0]
+    assert back["ok"], back
+    with open(item.path, "rb") as handle:
+        assert handle.read() == b"installer"
+    assert not history.entries()[0]["can_restore"]
+
+
+def test_files_that_were_never_touched_cannot_be_restored(demo):
+    item = pick(demo, "setup.exe")[0]
+    history.start(action="delete", path=item.path, size=item.size, mtime_ns=item.mtime_ns)
+    assert not history.entries()[0]["can_restore"]
+
+
+def test_full_trash_offers_permanent_deletion(demo, fake_trash, monkeypatch):
+    item = pick(demo, "setup.exe")[0]
+    monkeypatch.setattr(actions, "send2trash", full)
+    result = actions.delete([item])[0]
+    assert not result["ok"] and result["needs_permanent"] and "too full" in result["result"]
+    assert os.path.exists(item.path)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Only Windows deletes for good without saying so")
+def test_full_windows_drive_does_not_use_the_recycle_bin(demo, monkeypatch):
+    from cleansweep.platforms import windows
+
+    item = pick(demo, "setup.exe")[0]
+    assert windows.trash_problem(item.path, item.size) is None
+    monkeypatch.setattr(windows.shutil, "disk_usage", lambda root: SimpleNamespace(total=1 << 40, free=0))
+    assert "too full" in windows.trash_problem(item.path, item.size)
+
+
+def test_reserve_is_released_only_during_a_removal(server, demo, fake_trash, monkeypatch):
+    path = os.path.join(store.data_dir(), "reserve.bin")
+    client, seen = Client(server), []
+    client.scan(demo)
+    files = {f["name"]: f for f in client.call("GET", "/api/files")[1]["files"]}
+    monkeypatch.setattr(actions, "send2trash", lambda target: (seen.append(os.path.exists(path)), os.remove(target)))
+    assert os.path.exists(path)
+    assert client.call("POST", "/api/delete", {"ids": [files["setup.exe"]["id"]]})[1]["results"][0]["ok"]
+    assert seen == [False] and os.path.exists(path)
+
+
+def test_reminder_on_a_full_disk(app_data, monkeypatch):
+    monkeypatch.setattr(reminder.platform, "ask", lambda message: True)
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "update_settings", full)
+        assert reminder.run()
+    with open(os.path.join(store.data_dir(), "settings.json"), "w", encoding="ascii") as handle:
+        handle.write("{broken")
+    assert not reminder.run()
 
 
 def test_undo_works_when_it_cannot_be_logged(demo, monkeypatch):
@@ -238,7 +301,7 @@ def test_damaged_log_lines_are_left_out(app_data):
     assert history.recent()[0]["can_restore"]
 
 
-def test_half_written_line_does_not_spoil_the_next(app_data, monkeypatch):
+def test_half_written_line_is_taken_back(app_data, monkeypatch):
     class Short(io.FileIO):
         def write(self, data):
             return super().write(data[:20])
@@ -247,7 +310,7 @@ def test_half_written_line_does_not_spoil_the_next(app_data, monkeypatch):
         patch.setattr(history, "open", lambda path, mode, **options: Short(path, mode), raising=False)
         with pytest.raises(OSError):
             history.start(action="delete", path="x", size=1)
-    assert os.path.getsize(history.log_path()) == 20
+    assert os.path.getsize(history.log_path()) == 0
     added = history.finish(history.start(action="delete", path="y", size=2), True, "moved to trash")
     assert [(e["id"], e["path"]) for e in history.entries()] == [(added, "y")]
 

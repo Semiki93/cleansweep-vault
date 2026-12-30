@@ -57,7 +57,7 @@ def _stamp():
             "time": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}
 
 
-def _append(line):
+def _append(line, sync=False):
     """Add one line and return where it ends. Raises OSError unless all of it was written."""
     with _lock, open(log_path(), "ab+", buffering=0) as handle:
         end = handle.seek(0, os.SEEK_END)
@@ -66,19 +66,27 @@ def _append(line):
             if handle.read(1) != b"\n":
                 # An earlier line was cut short. Start a new one, so only that one is lost.
                 line = b"\n" + line
-        if handle.write(line) != len(line):
-            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        try:
+            if handle.write(line) != len(line):
+                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+            if sync:
+                os.fsync(handle.fileno())
+        except OSError:
+            # Part of a line could look like a real entry.
+            with contextlib.suppress(OSError):
+                handle.truncate(end)
+            raise
         return handle.tell()
 
 
-def start(**details):
+def start(sync=False, **details):
     """Log an action before it happens, so the record of a removal can never be lost.
 
     Raises OSError if the log cannot be written. Spaces at the end leave room for the outcome.
     """
     entry = {**_stamp(), **details, "ok": False, "result": UNFINISHED}
     line = json.dumps(entry).encode("ascii") + b" " * SPARE + b"\n"
-    return entry, line, _append(line) - len(line)
+    return entry, line, _append(line, sync) - len(line)
 
 
 def finish(started, ok, result):
@@ -123,6 +131,15 @@ def _parse(line):
     return entry if isinstance(entry, dict) and NEEDED <= entry.keys() else None
 
 
+def _can_restore(entry):
+    if entry["restored"]:
+        return False
+    if entry["result"] == UNFINISHED:
+        # It may have been removed. The Trash is searched for an exact match before anything is put back.
+        return entry["action"] in ("delete", "merge") and not os.path.lexists(entry["path"])
+    return entry["ok"] and entry["result"] in RESTORABLE
+
+
 def entries():
     """Every logged action, oldest first, marked with whether it can still be undone."""
     try:
@@ -140,7 +157,7 @@ def entries():
     restored = {e.get("restores") for e in found if e["action"] == "restore" and e["ok"]}
     for entry in found:
         entry["restored"] = entry["id"] in restored
-        entry["can_restore"] = entry["ok"] and entry["result"] in RESTORABLE and not entry["restored"]
+        entry["can_restore"] = _can_restore(entry)
     return found
 
 
