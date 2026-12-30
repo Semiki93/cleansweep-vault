@@ -293,18 +293,19 @@ def browse(path):
     if not os.path.isabs(path):
         raise ValueError("Choose a full folder path.")
     folders = []
+    hidden = scanner.hidden_above(path)
     try:
         with os.scandir(path) as listing:
             for entry in listing:
                 if entry.is_dir(follow_symlinks=False) and not entry.is_symlink():
                     folders.append({"name": entry.name, "path": entry.path,
-                                    "locked": platform.is_blocked(entry.path)})
+                                    "locked": platform.is_blocked(entry.path) or hidden or platform.is_hidden(entry)})
     except OSError:
         raise ValueError("That folder cannot be opened.") from None
     folders.sort(key=lambda f: (bool(f["locked"]), f["name"].lower()))
     parent = os.path.dirname(path)
     return {"path": path, "parent": parent if parent != path else None,
-            "locked": platform.is_blocked(path), "folders": folders}
+            "locked": platform.is_blocked(path) or hidden, "folders": folders}
 
 
 class Handler(BaseHTTPRequestHandler):

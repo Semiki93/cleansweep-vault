@@ -40,6 +40,10 @@ def is_blocked(path):
     return None
 
 
+def is_hidden(folder):
+    return None  # Hidden folders start with a dot here, which is_blocked covers.
+
+
 def downloads_dir():
     home = os.path.expanduser("~")
     try:
