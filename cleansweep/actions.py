@@ -1,4 +1,5 @@
 """The only module that removes files."""
+import errno
 import os
 import stat
 
@@ -66,8 +67,23 @@ def _remove(item, permanent):
     return "moved to trash"
 
 
+def _not_logged(problem):
+    if problem.errno == errno.ENOSPC:
+        return ("The disk is full, so this removal could not be logged. Free some space, for example by "
+                f"emptying the {platform.TRASH_NAME}, then try again")
+    return f"The log could not be written: {problem}"
+
+
 def _run(item, action, permanent, digest=None, original=None):
-    result = {"id": item.id, "path": item.path, "size": item.size, "ok": False, "needs_permanent": False}
+    result = {"id": item.id, "path": item.path, "size": item.size, "ok": False, "needs_permanent": False, "log": None}
+    try:
+        # Nothing is removed unless its log entry is already on the disk.
+        entry = history.start(
+            action=action, path=item.path, size=item.size, mtime_ns=item.mtime_ns, hash=digest,
+            kept=original.path if original else None, link_target=item.target or None)
+    except OSError as problem:
+        result["result"] = _not_logged(problem)
+        return result
     try:
         verify(item)
         if original is not None:
@@ -79,12 +95,10 @@ def _run(item, action, permanent, digest=None, original=None):
     except NoTrash as problem:
         item.needs_permanent = True
         result.update(result=str(problem), needs_permanent=True)
-    except (Skipped, OSError) as problem:
+    except Exception as problem:
+        # Whatever went wrong here must not stop the rest of the batch.
         result["result"] = str(problem)
-    result["log"] = history.record(
-        action=action, path=item.path, size=item.size, mtime_ns=item.mtime_ns, hash=digest,
-        kept=original.path if original else None, link_target=item.target or None,
-        ok=result["ok"], result=result["result"])
+    result["log"] = history.finish(entry, result["ok"], result["result"])
     return result
 
 
