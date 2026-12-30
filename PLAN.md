@@ -1,6 +1,6 @@
 # CleanSweep Vault: Technical Plan
 
-How the app works as of version 0.4.0, for Windows 10/11 and Linux. It began as a prototype based on PRD v1.0.0. macOS is out of scope for now.
+How the app works as of version 0.4.1, for Windows 10/11 and Linux. It began as a prototype based on PRD v1.0.0. macOS is out of scope for now.
 
 ## 1. Approach
 
@@ -40,7 +40,7 @@ CleanSweep/
 | Area | Windows | Linux |
 | :--- | :--- | :--- |
 | Default folder | Downloads known folder | `xdg-user-dir DOWNLOAD`, else `~/Downloads` |
-| Blocked paths | Windows, Program Files, ProgramData, driver and recovery folders at the top of any drive; AppData anywhere; system profiles | `/usr`, `/etc`, `/bin`, `/sbin`, `/lib*`, `/boot`, `/var`, `/opt`, `/proc`, `/sys`, `/dev`, `/run`, `/snap`, `/root`, `/srv`, `/lost+found`; Windows folders on mounted drives |
+| Blocked paths | Windows, Program Files, ProgramData, driver and recovery folders at the top of any drive; AppData anywhere; system profiles; folders marked Hidden, except drive roots | `/usr`, `/etc`, `/bin`, `/sbin`, `/lib*`, `/boot`, `/var`, `/opt`, `/proc`, `/sys`, `/dev`, `/run`, `/snap`, `/root`, `/srv`, `/lost+found`; Windows folders on mounted drives |
 | Drives offered | Fixed, removable and network drive letters | Mounts under `/media`, `/mnt`, `/run/media` (exception to `/run`) |
 | Broken shortcuts | `.lnk` files and links | Links; `.desktop` files are only for review |
 | No Recycle Bin or Trash | Checked first: drive type, settings, policy and file size | Reported by `Send2Trash` |
@@ -89,12 +89,15 @@ Similar photos are a separate check that the user starts. It compares a 128-bit 
 
 **Removal**
 - The interface asks for removals by file ID from the scan, never by path.
-- Immediately before each removal, the app rechecks the blocklist, resolved folder, size and modified date. Changed files are skipped and reported.
+- Immediately before each removal, the app rechecks the blocklist, hidden folders, resolved folder, size and modified date. Changed files are skipped and reported.
 - For merges, it also rehashes the copy and the original, and confirms the original still exists.
 - Deleting from the file lists rejects any selection containing a Protected file. "Select all matching" also leaves out files in code projects.
 - Recycle Bin or Trash is the default. If it is unavailable, the file stays until the user types DELETE to confirm permanent deletion.
 - Empty folders and broken links are removed directly, because they hold no data.
 - Links and junctions are never followed.
+- Each removal is logged before it happens, and the outcome is written over the same line. If it cannot be logged, the file stays. A failed log never blocks a restore.
+- Up to 1 MB is kept aside in `reserve.bin` and released during removals and restores, so the log still works on a full disk. If the disk is already full on the first start, the user must free a little space first.
+- One failed item never stops the rest of a batch.
 - Each removal and restore is logged with time, path, size, hash if known, and result.
 
 **Undo**

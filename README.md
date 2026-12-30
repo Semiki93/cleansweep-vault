@@ -33,7 +33,7 @@ That browser app is only the window. A web app cannot read your disks by itself,
 
 ## Safety
 
-- Scanning never changes files. System and application folders are locked, and so are folders whose names start with a dot.
+- Scanning never changes files. System and application folders are locked, and so are hidden folders: names that start with a dot and, on Windows, folders marked as Hidden.
 - Only photos, videos and documents are protected. Loose ones in Downloads and Temp folders are for review instead.
 - Videos named like a film or episode, or kept in a folder such as Movies, are for review too. Check your own videos there before removing any.
 - Everything else, including music, archives and source code, can be removed after review, even in personal folders.
@@ -45,6 +45,7 @@ That browser app is only the window. A web app cannot read your disks by itself,
 - Every file is checked again just before removal, and skipped if it changed.
 - Files go to the Recycle Bin or Trash. Permanent deletion is offered only when that is unavailable, and cannot be undone.
 - Empty folders and broken links are removed directly. Undo recreates them.
+- Nothing is removed unless it can be logged first. The app keeps up to 1 MB of disk space aside for this, so it still works when the disk is full.
 - Removals and restores are logged in `cleanup_history.log`; the History page shows where it is.
 
 ## Development

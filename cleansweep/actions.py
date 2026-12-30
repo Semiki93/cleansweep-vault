@@ -6,7 +6,7 @@ import stat
 from send2trash import send2trash
 from send2trash.exceptions import TrashPermissionError
 
-from . import classifier, history
+from . import classifier, history, scanner
 from .duplicates import full_hash
 from .platforms import current as platform
 
@@ -21,9 +21,9 @@ class NoTrash(Exception):
 
 def verify(item):
     """Confirm the item is still exactly what was scanned."""
-    if platform.is_blocked(os.path.dirname(item.path)):
-        raise Skipped("Location is locked")
     parent = os.path.dirname(item.path)
+    if platform.is_blocked(parent) or scanner.hidden_above(parent):
+        raise Skipped("Location is locked")
     if os.path.normcase(os.path.realpath(parent)) != os.path.normcase(parent):
         raise Skipped("Its folder now points somewhere else")
     try:

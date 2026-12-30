@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from cleansweep import scanner, server
+from cleansweep import actions, scanner, server
 from cleansweep.platforms import linux, windows
 
 READONLY, HIDDEN, SYSTEM = 0x1, 0x2, 0x4
@@ -62,6 +62,17 @@ def test_hidden_folders_are_locked_but_the_drive_root_is_not(tree, monkeypatch):
     monkeypatch.setattr(scanner.platform, "is_hidden", is_hidden)
     check_locked(tree)
     assert scanner.hidden_above(os.path.abspath(os.sep)) is None
+
+
+def test_folders_hidden_after_the_scan_are_left_alone(tree, fake_trash, monkeypatch):
+    progress = dict.fromkeys(("files", "bytes", "skipped", "unreadable"), 0)
+    items = scanner.scan([str(tree)], progress, lambda: False).values()
+    item = next(i for i in items if i.name == "inner.bin")
+    monkeypatch.setattr(scanner.platform, "is_hidden",
+                        lambda folder: REASON if os.path.basename(folder) == "secret" else None)
+    result = actions.delete([item])[0]
+    assert not result["ok"] and result["result"] == "Location is locked"
+    assert not fake_trash and os.path.exists(item.path)
 
 
 @pytest.mark.parametrize("bits, locked", [

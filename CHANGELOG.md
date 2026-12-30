@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.1 (2026-12-31)
+
+### Fixed
+- A full disk no longer stops a scan or a cleanup part way.
+- Every removal is logged before it happens, so its record is not lost if the disk is full. If it cannot be logged, the file stays and the app says why.
+- One damaged line in the history no longer stops History and Restore from working.
+- A damaged scan cache is replaced instead of stopping the app.
+- On Windows, folders marked as Hidden are now locked, like folders whose names start with a dot.
+
+### Changed
+- The app keeps up to 1 MB of disk space aside, in `reserve.bin` in its data folder, so it can still log removals when the disk is full.
+- The duplicate pages now say "protected copies" instead of "protected folders".
+
 ## 0.4.0 (2026-12-25)
 
 ### Changed
