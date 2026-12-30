@@ -43,6 +43,18 @@ def is_blocked(path):
     return None
 
 
+def is_hidden(folder):
+    """Check a path or a scandir entry, which already knows its attributes, so scanning costs no extra disk call.
+
+    Only Hidden counts. Windows also puts ReadOnly or System on ordinary folders that have a custom icon or name.
+    """
+    try:
+        info = folder.stat(follow_symlinks=False) if isinstance(folder, os.DirEntry) else os.lstat(folder)
+    except OSError:
+        return None
+    return "Hidden settings folder" if getattr(info, "st_file_attributes", 0) & 0x2 else None
+
+
 def downloads_dir():
     import winreg
 

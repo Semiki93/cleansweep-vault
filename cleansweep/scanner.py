@@ -40,7 +40,7 @@ def resolve_roots(paths):
         root = os.path.realpath(path)
         if not os.path.isdir(root):
             raise ValueError(f"Folder not found: {path}")
-        reason = platform.is_blocked(root) or app_folder_above(root)
+        reason = platform.is_blocked(root) or hidden_above(root) or app_folder_above(root)
         if reason:
             raise ValueError(f"{path} is locked: {reason}")
         roots.append(root)
@@ -57,6 +57,16 @@ def inside(path, folders):
     normal = os.path.normcase(path)
     return any(normal == base or normal.startswith(base.rstrip(os.sep) + os.sep)
                for base in map(os.path.normcase, folders))
+
+
+def hidden_above(path):
+    """Check the folder and its parents, but not the drive root, which Windows itself marks as hidden."""
+    while (parent := os.path.dirname(path)) != path:
+        reason = platform.is_hidden(path)
+        if reason:
+            return reason
+        path = parent
+    return None
 
 
 def app_folder_above(path):
@@ -135,7 +145,10 @@ def scan(roots, progress, cancelled, excluded=()):
                             or platform.is_blocked(entry.path)):
                         progress["skipped"] += 1
                     elif _enterable(entry):
-                        stack.append((entry.path, in_project))
+                        if platform.is_hidden(entry):
+                            progress["skipped"] += 1
+                        else:
+                            stack.append((entry.path, in_project))
                     continue
                 else:
                     info = entry.stat(follow_symlinks=False)
