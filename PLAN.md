@@ -136,7 +136,7 @@ The PRD target is 100,000 files in 45 seconds. These times are from the 0.4.0 te
 
 - macOS, code signing, and automatic scheduled scans (there is only a reminder).
 - Previews and similar photos for HEIC and RAW pictures.
-- No test results are recorded for a real Linux Mint PC, OneDrive folders, or USB and network drives.
+- No test results are recorded for a real Linux Mint PC, OneDrive folders, or USB and network drives. [MANUAL_CHECKS.md](MANUAL_CHECKS.md) lists what to check.
 
 ## 10. Decisions made
 

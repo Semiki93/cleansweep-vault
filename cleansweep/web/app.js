@@ -338,7 +338,7 @@ async function removeSelected() {
 }
 
 const KINDS = {
-  personal: ["Duplicates", "Checked twice: the file sizes match, and so do the SHA-256 checksums of the full contents. Copies in protected folders are never selected for you."],
+  personal: ["Duplicates", "Checked twice: the file sizes match, and so do the SHA-256 checksums of the full contents. Protected copies are never selected for you."],
   software: ["Project & program files", "These files are identical, but projects and programs often need each copy. Nothing is selected for you. Leave them alone unless you are sure."],
   similar: ["Similar photos", "These photos look alike but are not identical, such as resized copies or shots taken moments apart. Compare them before removing any. Nothing is selected for you, and protected photos stay locked."],
   different: ["Not duplicates", "These files share a name, but their size or checksum shows the contents differ. Keep them, unless you check them yourself."],
@@ -469,7 +469,7 @@ async function mergeSelected(choices) {
       h("p", {}, `Extra copies to remove: ${removed.length.toLocaleString()}, ${bytes(sum(removed.map((f) => f.size)))}. One original stays in each group.`),
       h("p", {}, `Each file is checked again first, then moved to the ${state.trash}.`),
       guarded > 0 && h("label", { className: "warn" }, h("input", { type: "checkbox", onchange: (e) => { accept.disabled = !e.target.checked; } }),
-        `Also remove ${guarded.toLocaleString()} from protected folders`),
+        `Also remove ${count(guarded, "protected copy").replace("copys", "copies")}`),
     ];
   }, "Merge");
   if (yes) run("merge", { groups, confirm_protected: guarded > 0 });

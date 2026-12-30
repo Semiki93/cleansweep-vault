@@ -253,7 +253,7 @@ class App:
                 if original in copies or not {original.id, *(c.id for c in copies)} <= members:
                     raise ValueError("That choice does not match the duplicate group.")
                 if any(c.level == classifier.PROTECTED for c in copies) and body.get("confirm_protected") is not True:
-                    raise ValueError("Confirm that copies in protected folders can be removed.")
+                    raise ValueError("Confirm that protected copies can be removed.")
                 plan.append((original, copies, group["hash"]))
             if not plan or len({p[2] for p in plan}) != len(plan):
                 raise ValueError("Select at least one copy to remove.")

@@ -1,4 +1,4 @@
-const CACHE = "cleansweep-6";
+const CACHE = "cleansweep-7";
 const FILES = ["/", "/app.js", "/style.css", "/icon.svg", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
